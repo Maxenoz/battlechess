@@ -368,8 +368,8 @@ function artillerySpecial(piece,row,col) {
     const dr = Math.abs(row-piece.row);
     const dc = Math.abs(col-piece.col);
 
-    const vertical = dc === 0 && dr === 5;
-    const diagonal = dr === 5 && dc === 5;
+    const vertical = dc === 0 && dr >= 1 && dr <= 5;
+    const diagonal = dr === dc && dr >= 1 && dr <= 5;
 
     if (!vertical && !diagonal)
         return false;
