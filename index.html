@@ -332,25 +332,17 @@ function tankMove(piece,row,col) {
 // =====================================
 
 function artilleryMove(piece,row,col) {
-
     const dr = Math.abs(row-piece.row);
     const dc = Math.abs(col-piece.col);
 
-    if (dr > 1 || dc > 1)
-        return false;
+    if (dr > 1 || dc > 1) return false;
+    if (dr === 0 && dc === 0) return false;
 
-    if (dr === 0 && dc === 0)
-        return false;
-
-    const target = getPiece(row,col);
-
-    if (target && target.team === piece.team)
-        return false;
+    // Artillery cannot move onto ANY occupied square.
+    if (getPiece(row,col)) return false;
 
     return true;
 }
-
-
 // =====================================
 // ARTILLERY SPECIAL ATTACK
 // =====================================
@@ -394,16 +386,15 @@ function isValidMove(piece,row,col) {
     }
 
     if (piece.type === "artillery") {
-
-        if (specialMode && piece === selected)
+        if (specialMode && piece === selected) {
             return artillerySpecial(piece,row,col);
+        }
 
         return artilleryMove(piece,row,col);
     }
 
     return false;
 }
-
 
 // =====================================
 // ARTILLERY SPECIAL MODE
