@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BattleChess Simulator</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 20px;
+    background: #17191f;
+    color: white;
+    font-family: Arial, sans-serif;
+    text-align: center;
+}
+
+h1 {
+    margin: 5px 0 10px;
+}
+
+#turn {
+    margin: 12px;
+    font-size: 19px;
+    font-weight: bold;
+}
+
+#board {
+    width: min(90vw, 600px);
+    aspect-ratio: 1 / 1;
+    margin: 20px auto;
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-rows: repeat(8, minmax(0, 1fr));
+    border: 4px solid #252525;
+}
+
+.square {
+    min-width: 0;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+    cursor: pointer;
+}
+
+.light {
+    background: #e5d6b8;
+}
+
+.dark {
+    background: #77916b;
+}
+
+.square img {
+    width: 88%;
+    height: 88%;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+}
+
+.selected {
+    outline: 4px solid #ffeb3b;
+    outline-offset: -4px;
+}
+
+.valid-move::after {
+    content: "";
+    position: absolute;
+    width: 28%;
+    height: 28%;
+    background: #2196f0;
+    border-radius: 50%;
+    opacity: 0.8;
+    pointer-events: none;
+}
+
+.valid-attack::after {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border: 4px solid #ff3030;
+    border-radius: 50%;
+    pointer-events: none;
+}
+
+#legend {
+    max-width: 600px;
+    margin: 20px auto;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    font-size: 14px;
+}
+
+.legend-item {
+    background: #252832;
+    padding: 10px;
+    border-radius: 8px;
+}
+
+button {
+    background: #343945;
+    color: white;
+    border: none;
+    padding: 12px 20px;
+    border-radius: 8px;
+    font-size: 15px;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #495163;
+}
+
+@media (max-width: 450px) {
+    body {
+        padding: 8px;
+    }
+
+    #legend {
+        font-size: 11px;
+        gap: 5px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<h1>⚔️ BattleChess</h1>
+<div id="turn">White's turn</div>
+
+<div id="board"></div>
+
+<div id="legend">
+    <div class="legend-item">🪖 Soldier</div>
+    <div class="legend-item">🛡️ Tank</div>
+    <div class="legend-item">🎯 Artillery</div>
+    <div class="legend-item">🚚 APC</div>
+    <div class="legend-item">🥷 Special Force</div>
+    <div class="legend-item">👑 Leader</div>
+</div>
+
+<button onclick="resetGame()">Reset Game</button>
+
+<script>
+
+// =====================================
+// TEXTURES
+// =====================================
+
+const textures = {
+    white: {
+        soldier: "images/White_pawn.png",
+        tank: "images/White_rook.png",
+        artillery: "images/White_knight.png",
+        apc: "images/White_bishop.png",
+        specialForce: "images/White_queen.png",
+        leader: "images/White_king.png"
+    },
+
+    black: {
+        soldier: "images/Black_pawn.png",
+        tank: "images/Black_rook.png",
+        artillery: "images/Black_knight.png",
+        apc: "images/Black_bishop.png",
+        specialForce: "images/Black_queen.png",
+        leader: "images/black_leader.png"
+    }
+};
+
+
+// =====================================
+// INITIAL PIECES
+// =====================================
+
+const initialPieces = [
+
+    // BLACK BACK ROW
+    {row:0, col:0, team:"black", type:"tank"},
+    {row:0, col:1, team:"black", type:"artillery"},
+    {row:0, col:2, team:"black", type:"apc"},
+    {row:0, col:3, team:"black", type:"specialForce"},
+    {row:0, col:4, team:"black", type:"leader"},
+    {row:0, col:5, team:"black", type:"apc"},
+    {row:0, col:6, team:"black", type:"artillery"},
+    {row:0, col:7, team:"black", type:"tank"},
+
+    // BLACK SOLDIERS
+    ...Array.from({length:8}, (_,col) => ({
+        row:1, col, team:"black", type:"soldier"
+    })),
+
+    // WHITE SOLDIERS
+    ...Array.from({length:8}, (_,col) => ({
+        row:6, col, team:"white", type:"soldier"
+    })),
+
+    // WHITE BACK ROW
+    {row:7, col:0, team:"white", type:"tank"},
+    {row:7, col:1, team:"white", type:"artillery"},
+    {row:7, col:2, team:"white", type:"apc"},
+    {row:7, col:3, team:"white", type:"specialForce"},
+    {row:7, col:4, team:"white", type:"leader"},
+    {row:7, col:5, team:"white", type:"apc"},
+    {row:7, col:6, team:"white", type:"artillery"},
+    {row:7, col:7, team:"white", type:"tank"}
+
+];
+
+
+// =====================================
+// GAME STATE
+// =====================================
+
+let pieces = [];
+let selected = null;
+let currentTurn = "white";
+
+const board = document.getElementById("board");
+const turnDisplay = document.getElementById("turn");
+
+
+// =====================================
+// RESET GAME
+// =====================================
+
+function resetGame() {
+    pieces = initialPieces.map(piece => ({...piece}));
+    selected = null;
+    currentTurn = "white";
+    renderBoard();
+}
+
+
+// =====================================
+// PIECE LOOKUP
+// =====================================
+
+function getPiece(row, col) {
+    return pieces.find(
+        p => p.row === row && p.col === col
+    );
+}
+
+
+// =====================================
+// SOLDIER MOVEMENT
+// =====================================
+
+function isForwardMove(piece, row, col) {
+
+    const forward = piece.team === "white" ? -1 : 1;
+
+    const distance = row - piece.row;
+
+    if (col !== piece.col) return false;
+
+    if (distance !== forward && distance !== forward * 2) {
+        return false;
+    }
+
+    if (getPiece(row, col)) return false;
+
+    // Check the intermediate square for a two-square move.
+    if (Math.abs(distance) === 2) {
+        const middleRow = piece.row + forward;
+
+        if (getPiece(middleRow, col)) return false;
+    }
+
+    return true;
+}
+
+
+// =====================================
+// SOLDIER ATTACK
+// =====================================
+
+function isAttack(piece, row, col) {
+
+    const target = getPiece(row, col);
+
+    if (!target || target.team === piece.team) {
+        return false;
+    }
+
+    const forward = piece.team === "white" ? -1 : 1;
+
+    const rowDiff = row - piece.row;
+    const colDiff = col - piece.col;
+
+    return (
+        (rowDiff === forward && colDiff === 0) ||
+        (rowDiff === 0 && Math.abs(colDiff) === 1)
+    );
+}
+
+
+// =====================================
+// VALID MOVE
+// =====================================
+
+function isValidMove(piece, row, col) {
+
+    if (piece.type !== "soldier") {
+        return false;
+    }
+
+    return (
+        isForwardMove(piece, row, col) ||
+        isAttack(piece, row, col)
+    );
+}
+
+
+// =====================================
+// BOARD RENDERING
+// =====================================
+
+function renderBoard() {
+
+    board.innerHTML = "";
+
+    for (let row = 0; row < 8; row++) {
+
+        for (let col = 0; col < 8; col++) {
+
+            const square = document.createElement("div");
+
+            square.className =
+                "square " +
+                ((row + col) % 2 === 0 ? "light" : "dark");
+
+            const piece = getPiece(row, col);
+
+            if (
+                selected &&
+                selected.row === row &&
+                selected.col === col
+            ) {
+                square.classList.add("selected");
+            }
+
+            if (
+                selected &&
+                isValidMove(selected, row, col)
+            ) {
+
+                if (getPiece(row, col)) {
+                    square.classList.add("valid-attack");
+                } else {
+                    square.classList.add("valid-move");
+                }
+            }
+
+            if (piece) {
+
+                const img = document.createElement("img");
+
+                img.src = textures[piece.team][piece.type];
+
+                img.alt = piece.team + " " + piece.type;
+
+                square.appendChild(img);
+            }
+
+            square.addEventListener("click", () => {
+                handleClick(row, col);
+            });
+
+            board.appendChild(square);
+        }
+    }
+
+    turnDisplay.textContent =
+        currentTurn.charAt(0).toUpperCase() +
+        currentTurn.slice(1) +
+        "'s turn";
+}
+
+
+// =====================================
+// CLICK HANDLING
+// =====================================
+
+function handleClick(row, col) {
+
+    const clickedPiece = getPiece(row, col);
+
+    // Attempt to move the selected piece.
+    if (selected) {
+
+        if (isValidMove(selected, row, col)) {
+
+            // Capture an enemy piece if present.
+            const target = getPiece(row, col);
+
+            if (target) {
+                pieces = pieces.filter(p => p !== target);
+            }
+
+            // Move the selected piece.
+            selected.row = row;
+            selected.col = col;
+
+            // Switch turns.
+            currentTurn =
+                currentTurn === "white" ? "black" : "white";
+
+            selected = null;
+
+            renderBoard();
+            return;
+        }
+    }
+
+    // Select a friendly piece.
+    if (clickedPiece && clickedPiece.team === currentTurn) {
+
+        selected = clickedPiece;
+
+    } else {
+
+        selected = null;
+    }
+
+    renderBoard();
+}
+
+
+// =====================================
+// START GAME
+// =====================================
+
+resetGame();
+
+</script>
+
+</body>
+</html>
