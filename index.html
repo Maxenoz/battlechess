@@ -72,15 +72,30 @@ body {
     pointer-events: none;
 }
 
-.artillery-counter {
+.valid-pickup::after {
+    content: "";
+    position: absolute;
+    width: 27%;
+    height: 27%;
+    border-radius: 50%;
+    background: #ffdf22;
+    border: 2px solid #8b6b00;
+    pointer-events: none;
+}
+
+.passenger-selected {
+    outline: 4px solid #ffdf22;
+    outline-offset: -4px;
+}
+
+.artillery-counter,
+.apc-counter {
     position: absolute;
     right: 2px;
     top: 2px;
     width: 22px;
     height: 22px;
     border-radius: 50%;
-    background: #e00000;
-    color: white;
     font-size: 13px;
     font-weight: bold;
     display: flex;
@@ -88,6 +103,11 @@ body {
     align-items: center;
     z-index: 3;
     border: 1px solid white;
+}
+
+.artillery-counter {
+    background: #e00000;
+    color: white;
     cursor: pointer;
 }
 
@@ -97,6 +117,12 @@ body {
 
 .artillery-counter.active {
     outline: 3px solid yellow;
+}
+
+.apc-counter {
+    background: #e4c000;
+    color: #171717;
+    pointer-events: none;
 }
 
 #status {
@@ -205,6 +231,10 @@ let selected = null;
 let currentTurn = "white";
 let specialMode = false;
 
+// APC state
+let selectedPassengers = [];
+let pendingDrop = null;
+
 const board = document.getElementById("board");
 
 
@@ -215,12 +245,16 @@ const board = document.getElementById("board");
 function resetGame() {
     pieces = initialPieces.map(p => ({
         ...p,
-        specialAttacks: p.type === "artillery" ? 3 : undefined
+        specialAttacks: p.type === "artillery" ? 3 : undefined,
+        passengers: p.type === "apc" ? [] : undefined
     }));
 
     selected = null;
     currentTurn = "white";
     specialMode = false;
+
+    selectedPassengers = [];
+    pendingDrop = null;
 
     renderBoard();
 }
@@ -234,12 +268,16 @@ function getPiece(row,col) {
     return pieces.find(p => p.row === row && p.col === col);
 }
 
+function isInside(row,col) {
+    return row >= 0 && row < 8 && col >= 0 && col < 8;
+}
+
 
 // =====================================
 // PATH CHECK
 // =====================================
 
-function pathClear(piece,row,col) {
+function pathClear(piece,row,col,ignorePassengers=false) {
 
     const dr = Math.sign(row-piece.row);
     const dc = Math.sign(col-piece.col);
@@ -248,13 +286,43 @@ function pathClear(piece,row,col) {
     let c = piece.col + dc;
 
     while (r !== row || c !== col) {
-        if (getPiece(r,c)) return false;
+        const obstacle = getPiece(r,c);
+
+        if (obstacle) {
+            if (
+                ignorePassengers &&
+                selectedPassengers.includes(obstacle)
+            ) {
+                r += dr;
+                c += dc;
+                continue;
+            }
+
+            return false;
+        }
 
         r += dr;
         c += dc;
     }
 
     return true;
+}
+
+
+// =====================================
+// TURN
+// =====================================
+
+function endTurn() {
+    selected = null;
+    specialMode = false;
+    selectedPassengers = [];
+    pendingDrop = null;
+
+    currentTurn =
+        currentTurn === "white" ? "black" : "white";
+
+    renderBoard();
 }
 
 
@@ -338,11 +406,12 @@ function artilleryMove(piece,row,col) {
     if (dr > 1 || dc > 1) return false;
     if (dr === 0 && dc === 0) return false;
 
-    // Artillery cannot move onto ANY occupied square.
     if (getPiece(row,col)) return false;
 
     return true;
 }
+
+
 // =====================================
 // ARTILLERY SPECIAL ATTACK
 // =====================================
@@ -363,10 +432,242 @@ function artillerySpecial(piece,row,col) {
     const vertical = dc === 0 && dr >= 1 && dr <= 5;
     const diagonal = dr === dc && dr >= 1 && dr <= 5;
 
-    if (!vertical && !diagonal)
+    return vertical || diagonal;
+}
+
+
+// =====================================
+// APC GEOMETRY
+// =====================================
+
+function apcGeometry(piece,row,col) {
+
+    const dr = Math.abs(row-piece.row);
+    const dc = Math.abs(col-piece.col);
+
+    if (dr === 0 && dc === 0) return false;
+
+    const horizontal = dr === 0 && dc >= 1 && dc <= 4;
+    const diagonal = dr === dc && dr >= 1 && dr <= 4;
+
+    return horizontal || diagonal;
+}
+
+
+// =====================================
+// APC PICKUP
+// =====================================
+
+function apcPickupTargets(piece) {
+
+    const targets = [];
+
+    for (let dr=-1; dr<=1; dr++) {
+        for (let dc=-1; dc<=1; dc++) {
+
+            if (dr === 0 && dc === 0) continue;
+
+            // No vertical pickup.
+            if (dc === 0) continue;
+
+            const row = piece.row+dr;
+            const col = piece.col+dc;
+
+            if (!isInside(row,col)) continue;
+
+            const target = getPiece(row,col);
+
+            if (
+                target &&
+                target.type === "soldier" &&
+                target.team === piece.team
+            ) {
+                targets.push(target);
+            }
+        }
+    }
+
+    return targets;
+}
+
+function apcTogglePassenger(soldier) {
+
+    const index = selectedPassengers.indexOf(soldier);
+
+    if (index !== -1) {
+        selectedPassengers.splice(index,1);
+        renderBoard();
+        return;
+    }
+
+    if (selectedPassengers.length >= 2) {
+        return;
+    }
+
+    selectedPassengers.push(soldier);
+    renderBoard();
+}
+
+
+// =====================================
+// APC DROP VALIDATION
+// =====================================
+
+function apcDropIsEmpty(piece,row,col) {
+
+    if (!isInside(row,col)) return false;
+
+    const occupant = getPiece(row,col);
+
+    if (!occupant) return true;
+
+    // These soldiers will be removed during pickup.
+    if (selectedPassengers.includes(occupant)) return true;
+
+    // The APC's original square becomes empty.
+    if (occupant === piece) return true;
+
+    return false;
+}
+
+function apcDestinationValid(piece,row,col) {
+
+    if (!apcGeometry(piece,row,col)) return false;
+
+    const target = getPiece(row,col);
+
+    if (target && target.team === piece.team)
         return false;
 
+    if (!pathClear(piece,row,col,true))
+        return false;
+
+    const passengerCount = selectedPassengers.length;
+
+    // Empty APC: normal movement or attack.
+    if (passengerCount === 0)
+        return true;
+
+    // Carrying passengers: destination must be empty.
+    if (target)
+        return false;
+
+    const leftEmpty = apcDropIsEmpty(piece,row,col-1);
+    const rightEmpty = apcDropIsEmpty(piece,row,col+1);
+
+    if (passengerCount === 1)
+        return leftEmpty || rightEmpty;
+
+    if (passengerCount === 2)
+        return leftEmpty && rightEmpty;
+
+    return false;
+}
+
+
+// =====================================
+// APC MOVEMENT
+// =====================================
+
+function moveAPC(piece,row,col) {
+
+    if (!apcDestinationValid(piece,row,col))
+        return false;
+
+    const target = getPiece(row,col);
+    const passengerCount = selectedPassengers.length;
+
+    // APC attack: only possible when empty.
+    if (target && passengerCount === 0) {
+
+        pieces = pieces.filter(p => p !== target);
+
+        piece.row = row;
+        piece.col = col;
+
+        endTurn();
+        return true;
+    }
+
+    // Save passengers before changing the board.
+    const passengers = [...selectedPassengers];
+
+    // Remove passengers from the board.
+    for (const soldier of passengers) {
+        pieces = pieces.filter(p => p !== soldier);
+    }
+
+    // Move APC.
+    piece.row = row;
+    piece.col = col;
+
+    // Store passengers inside APC.
+    piece.passengers.push(...passengers);
+
+    selectedPassengers = [];
+
+    // No passengers: ordinary move ends turn.
+    if (passengerCount === 0) {
+        endTurn();
+        return true;
+    }
+
+    // Two passengers: automatically drop left and right.
+    if (passengerCount === 2) {
+
+        const leftSoldier = piece.passengers.shift();
+        const rightSoldier = piece.passengers.shift();
+
+        leftSoldier.row = row;
+        leftSoldier.col = col-1;
+
+        rightSoldier.row = row;
+        rightSoldier.col = col+1;
+
+        pieces.push(leftSoldier,rightSoldier);
+
+        endTurn();
+        return true;
+    }
+
+    // One passenger: wait for player to choose a side.
+    pendingDrop = {
+        apc: piece,
+        row,
+        col,
+        soldier: piece.passengers[0]
+    };
+
+    renderBoard();
     return true;
+}
+
+
+// =====================================
+// APC DROP-OFF
+// =====================================
+
+function completeAPCDrop(row,col) {
+
+    if (!pendingDrop) return;
+
+    const {apc,soldier} = pendingDrop;
+
+    if (row !== apc.row) return;
+    if (Math.abs(col-apc.col) !== 1) return;
+    if (!isInside(row,col)) return;
+    if (getPiece(row,col)) return;
+
+    apc.passengers.shift();
+
+    soldier.row = row;
+    soldier.col = col;
+
+    pieces.push(soldier);
+
+    pendingDrop = null;
+
+    endTurn();
 }
 
 
@@ -393,8 +694,13 @@ function isValidMove(piece,row,col) {
         return artilleryMove(piece,row,col);
     }
 
+    if (piece.type === "apc") {
+        return apcDestinationValid(piece,row,col);
+    }
+
     return false;
 }
+
 
 // =====================================
 // ARTILLERY SPECIAL MODE
@@ -408,14 +714,9 @@ function exitSpecialMode() {
 
 function toggleSpecialMode(piece) {
 
-    if (piece.team !== currentTurn)
-        return;
-
-    if (piece.type !== "artillery")
-        return;
-
-    if (piece.specialAttacks <= 0)
-        return;
+    if (piece.team !== currentTurn) return;
+    if (piece.type !== "artillery") return;
+    if (piece.specialAttacks <= 0) return;
 
     if (specialMode && selected === piece) {
         exitSpecialMode();
@@ -423,6 +724,7 @@ function toggleSpecialMode(piece) {
     }
 
     selected = piece;
+    selectedPassengers = [];
     specialMode = true;
 
     renderBoard();
@@ -449,18 +751,53 @@ function renderBoard() {
 
             const piece = getPiece(row,col);
 
-            if (selected &&
+            if (
+                selected &&
                 selected.row===row &&
-                selected.col===col) {
+                selected.col===col
+            ) {
                 square.classList.add("selected");
             }
 
-            if (selected && isValidMove(selected,row,col)) {
+            if (
+                selected &&
+                selected.type === "apc" &&
+                !pendingDrop &&
+                selectedPassengers.length < 2 &&
+                apcPickupTargets(selected).includes(piece)
+            ) {
+                square.classList.add("valid-pickup");
+            }
 
+            if (
+                selectedPassengers.includes(piece)
+            ) {
+                square.classList.add("passenger-selected");
+            }
+
+            if (
+                selected &&
+                !pendingDrop &&
+                isValidMove(selected,row,col)
+            ) {
                 if (getPiece(row,col))
                     square.classList.add("valid-attack");
                 else
                     square.classList.add("valid-move");
+            }
+
+            if (pendingDrop) {
+                if (
+                    row === pendingDrop.row &&
+                    Math.abs(col-pendingDrop.col) === 1 &&
+                    apcDropIsEmpty(
+                        pendingDrop.apc,
+                        row,
+                        col
+                    )
+                ) {
+                    square.classList.add("valid-move");
+                }
             }
 
             if (piece) {
@@ -493,6 +830,18 @@ function renderBoard() {
 
                     square.appendChild(counter);
                 }
+
+                if (
+                    piece.type === "apc" &&
+                    piece.passengers.length > 0
+                ) {
+                    const counter = document.createElement("div");
+
+                    counter.className = "apc-counter";
+                    counter.textContent = piece.passengers.length;
+
+                    square.appendChild(counter);
+                }
             }
 
             square.addEventListener("click",()=>{
@@ -507,8 +856,19 @@ function renderBoard() {
         currentTurn.charAt(0).toUpperCase()+
         currentTurn.slice(1)+"'s turn";
 
-    document.getElementById("mode").textContent =
-        specialMode ? "🎯 ARTILLERY SPECIAL ATTACK MODE" : "";
+    if (pendingDrop) {
+        document.getElementById("mode").textContent =
+            "🚚 Choose left or right to drop off the soldier.";
+    } else if (selected && selected.type === "apc") {
+        document.getElementById("mode").textContent =
+            selectedPassengers.length > 0
+            ? "🚚 APC carrying "+selectedPassengers.length+
+              " soldier(s). Choose a destination."
+            : "🚚 Select up to 2 nearby friendly soldiers, or move the APC.";
+    } else {
+        document.getElementById("mode").textContent =
+            specialMode ? "🎯 ARTILLERY SPECIAL ATTACK MODE" : "";
+    }
 }
 
 
@@ -518,7 +878,26 @@ function renderBoard() {
 
 function handleClick(row,col) {
 
+    // Drop-off must be completed before the turn ends.
+    if (pendingDrop) {
+        completeAPCDrop(row,col);
+        return;
+    }
+
     const clicked = getPiece(row,col);
+
+    // APC passenger selection.
+    if (
+        selected &&
+        selected.type === "apc" &&
+        clicked &&
+        clicked.type === "soldier" &&
+        clicked.team === currentTurn &&
+        apcPickupTargets(selected).includes(clicked)
+    ) {
+        apcTogglePassenger(clicked);
+        return;
+    }
 
     if (selected && isValidMove(selected,row,col)) {
 
@@ -536,12 +915,15 @@ function handleClick(row,col) {
             specialMode = false;
             selected = null;
 
-            // Artillery never changes its position.
-            // Special attack consumes the turn.
             currentTurn =
                 currentTurn === "white" ? "black" : "white";
 
             renderBoard();
+            return;
+        }
+
+        if (attacker.type === "apc") {
+            moveAPC(attacker,row,col);
             return;
         }
 
@@ -569,11 +951,13 @@ function handleClick(row,col) {
         }
 
         selected = clicked;
+        selectedPassengers = [];
 
     } else {
 
         selected = null;
         specialMode = false;
+        selectedPassengers = [];
     }
 
     renderBoard();
