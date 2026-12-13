@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BattleChess</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 16px;
+    background: #17191f;
+    color: white;
+    font-family: Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+h1 {
+    margin: 8px 0 12px;
+}
+
+#status {
+    min-height: 28px;
+    margin-bottom: 12px;
+    text-align: center;
+    font-size: 16px;
+}
+
+#board {
+    width: min(94vw, 620px);
+    aspect-ratio: 1 / 1;
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+    border: 3px solid #444;
+}
+
+.square {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 0;
+    cursor: pointer;
+}
+
+.light {
+    background: #e5d6b8;
+}
+
+.dark {
+    background: #76915f;
+}
+
+.square.selected {
+    outline: 4px solid #f5d442;
+    outline-offset: -4px;
+}
+
+.square.move::after {
+    content: "";
+    width: 23%;
+    height: 23%;
+    border-radius: 50%;
+    background: rgba(30, 120, 255, 0.75);
+    position: absolute;
+    pointer-events: none;
+}
+
+.square.attack::after {
+    content: "";
+    width: 65%;
+    height: 65%;
+    border-radius: 50%;
+    border: 4px solid rgba(230, 40, 40, 0.85);
+    position: absolute;
+    pointer-events: none;
+}
+
+.square.pickup::after {
+    content: "";
+    width: 28%;
+    height: 28%;
+    border-radius: 50%;
+    background: #f3d52c;
+    border: 2px solid #8b6b00;
+    position: absolute;
+    pointer-events: none;
+}
+
+.square.passenger-selected {
+    outline: 4px solid #ffd52e;
+    outline-offset: -4px;
+}
+
+.piece {
+    width: 82%;
+    height: 82%;
+    object-fit: contain;
+    z-index: 1;
+    pointer-events: none;
+    user-select: none;
+}
+
+.counter {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    z-index: 3;
+    width: 23px;
+    height: 23px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: bold;
+    color: white;
+    border: 2px solid rgba(0,0,0,0.5);
+    pointer-events: auto;
+}
+
+.artillery-counter {
+    background: #d52d2d;
+    cursor: pointer;
+}
+
+.apc-counter {
+    background: #d4a900;
+    color: #171717;
+    pointer-events: none;
+}
+
+#controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+button {
+    border: none;
+    border-radius: 7px;
+    padding: 10px 15px;
+    background: #343a48;
+    color: white;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+#help {
+    max-width: 620px;
+    margin-top: 14px;
+    color: #c5c8d0;
+    font-size: 13px;
+    line-height: 1.5;
+    text-align: center;
+}
+
+@media (max-width: 450px) {
+    body {
+        padding: 8px;
+    }
+
+    .counter {
+        width: 19px;
+        height: 19px;
+        font-size: 11px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<h1>BattleChess</h1>
+<div id="status">White's turn</div>
+
+<div id="board"></div>
+
+<div id="controls">
+    <button id="cancelButton">Cancel selection</button>
+    <button id="finishButton" disabled>Finish turn</button>
+</div>
+
+<div id="help">
+    Blue dots = movement. Red circles = attacks.
+    Yellow dots = APC pickup targets.
+    Tap an artillery counter to activate its special attack.
+</div>
+
+<script>
+"use strict";
+
+/* =========================================
+   TEXTURES
+========================================= */
+
+const textures = {
+    white: {
+        soldier: "images/White_pawn.png",
+        tank: "images/White_rook.png",
+        artillery: "images/White_knight.png",
+        apc: "images/White_bishop.png",
+        specialForce: "images/White_queen.png",
+        leader: "images/White_king.png"
+    },
+
+    black: {
+        soldier: "images/Black_pawn.png",
+        tank: "images/Black_rook.png",
+        artillery: "images/Black_knight.png",
+        apc: "images/Black_bishop.png",
+        specialForce: "images/Black_queen.png",
+        leader: "images/black_leader.png"
+    }
+};
+
+
+/* =========================================
+   GAME STATE
+========================================= */
+
+const SIZE = 8;
+
+let board = [];
+let currentTurn = "white";
+
+let selectedPiece = null;
+let specialMode = false;
+
+let selectedPassengers = [];
+let apcPhase = null;
+let pendingDrop = null;
+
+let gameOver = false;
+
+const boardElement = document.getElementById("board");
+const statusElement = document.getElementById("status");
+const finishButton = document.getElementById("finishButton");
+
+
+/* =========================================
+   PIECE CREATION
+========================================= */
+
+function createPiece(type, team, row, col) {
+    return {
+        type,
+        team,
+        row,
+        col,
+        charges: type === "artillery" ? 3 : undefined,
+        passengers: type === "apc" ? [] : undefined
+    };
+}
+
+function addPiece(type, team, row, col) {
+    board[row][col] = createPiece(type, team, row, col);
+}
+
+function initializeGame() {
+    board = Array.from(
+        { length: SIZE },
+        () => Array(SIZE).fill(null)
+    );
+
+    const backRank = [
+        "tank",
+        "artillery",
+        "apc",
+        "specialForce",
+        "leader",
+        "apc",
+        "artillery",
+        "tank"
+    ];
+
+    for (let col = 0; col < SIZE; col++) {
+        addPiece(backRank[col], "black", 0, col);
+        addPiece("soldier", "black", 1, col);
+
+        addPiece("soldier", "white", 6, col);
+        addPiece(backRank[col], "white", 7, col);
+    }
+
+    currentTurn = "white";
+    selectedPiece = null;
+    specialMode = false;
+    selectedPassengers = [];
+    apcPhase = null;
+    pendingDrop = null;
+    gameOver = false;
+
+    render();
+}
+
+
+/* =========================================
+   BOARD HELPERS
+========================================= */
+
+function inside(row, col) {
+    return (
+        row >= 0 &&
+        row < SIZE &&
+        col >= 0 &&
+        col < SIZE
+    );
+}
+
+function getPiece(row, col) {
+    if (!inside(row, col)) return null;
+    return board[row][col];
+}
+
+function findPiece(piece) {
+    if (!piece) return null;
+
+    if (
+        inside(piece.row, piece.col) &&
+        board[piece.row][piece.col] === piece
+    ) {
+        return piece;
+    }
+
+    return null;
+}
+
+function isEnemy(piece, target) {
+    return target && target.team !== piece.team;
+}
+
+function isFriendly(piece, target) {
+    return target && target.team === piece.team;
+}
+
+function direction(piece) {
+    return piece.team === "white" ? -1 : 1;
+}
+
+function pathClear(piece, targetRow, targetCol) {
+    const dr = Math.sign(targetRow - piece.row);
+    const dc = Math.sign(targetCol - piece.col);
+
+    let row = piece.row + dr;
+    let col = piece.col + dc;
+
+    while (row !== targetRow || col !== targetCol) {
+        if (getPiece(row, col)) return false;
+
+        row += dr;
+        col += dc;
+    }
+
+    return true;
+}
+
+function switchTurn() {
+    selectedPiece = null;
+    specialMode = false;
+    selectedPassengers = [];
+    apcPhase = null;
+    pendingDrop = null;
+
+    currentTurn = currentTurn === "white" ? "black" : "white";
+
+    render();
+}
+
+function updateStatus(message) {
+    statusElement.textContent = message;
+}
+
+
+/* =========================================
+   SOLDIER
+========================================= */
+
+function soldierMove(piece, row, col) {
+    const dr = row - piece.row;
+    const dc = col - piece.col;
+
+    if (dc !== 0) return false;
+
+    if (dr !== direction(piece) && dr !== direction(piece) * 2) {
+        return false;
+    }
+
+    if (getPiece(row, col)) return false;
+
+    if (Math.abs(dr) === 2) {
+        const middleRow = piece.row + direction(piece);
+
+        if (getPiece(middleRow, col)) return false;
+    }
+
+    return true;
+}
+
+function soldierAttack(piece, row, col) {
+    const dr = row - piece.row;
+    const dc = col - piece.col;
+
+    if (!isEnemy(piece, getPiece(row, col))) return false;
+
+    return (
+        dr === direction(piece) &&
+        (dc === 0 || Math.abs(dc) === 1)
+    );
+}
+
+
+/* =========================================
+   TANK
+========================================= */
+
+function tankGeometry(piece, row, col) {
+    const dr = Math.abs(row - piece.row);
+    const dc = Math.abs(col - piece.col);
+
+    if (dr === 0 && dc === 0) return false;
+
+    if (dr !== 0 && dc !== 0) return false;
+
+    if (Math.max(dr, dc) > 3) return false;
+
+    return true;
+}
+
+function tankMove(piece, row, col) {
+    if (!tankGeometry(piece, row, col)) return false;
+
+    if (isFriendly(piece, getPiece(row, col))) return false;
+
+    return pathClear(piece, row, col);
+}
+
+
+/* =========================================
+   ARTILLERY
+========================================= */
+
+function artilleryMove(piece, row, col) {
+    const dr = Math.abs(row - piece.row);
+    const dc = Math.abs(col - piece.col);
+
+    if (dr === 0 && dc === 0) return false;
+
+    if (dr > 1 || dc > 1) return false;
+
+    // Normal artillery cannot capture or enter occupied squares.
+    if (getPiece(row, col)) return false;
+
+    return true;
+}
+
+function artillerySpecial(piece, row, col) {
+    if (piece.charges <= 0) return false;
+
+    if (!isEnemy(piece, getPiece(row, col))) return false;
+
+    const dr = Math.abs(row - piece.row);
+    const dc = Math.abs(col - piece.col);
+
+    const vertical = dc === 0 && dr >= 1 && dr <= 5;
+    const diagonal = dr === dc && dr >= 1 && dr <= 5;
+
+    // No horizontal special attacks.
+    return vertical || diagonal;
+}
+
+
+/* =========================================
+   APC
+========================================= */
+
+function apcGeometry(piece, row, col) {
+    const dr = Math.abs(row - piece.row);
+    const dc = Math.abs(col - piece.col);
+
+    if (dr === 0 && dc === 0) return false;
+
+    // Horizontal OR diagonal. No vertical movement.
+    const horizontal = dr === 0 && dc >= 1 && dc <= 4;
+    const diagonal = dr === dc && dr >= 1 && dr <= 4;
+
+    return horizontal || diagonal;
+}
+
+function apcCanMove(piece, row, col) {
+    if (!apcGeometry(piece, row, col)) return false;
+
+    if (isFriendly(piece, getPiece(row, col))) return false;
+
+    if (!pathClear(piece, row, col)) return false;
+
+    return true;
+}
+
+function apcPickupTargets(piece) {
+    const targets = [];
+
+    for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+            if (dr === 0 && dc === 0) continue;
+
+            const row = piece.row + dr;
+            const col = piece.col + dc;
+
+            if (!inside(row, col)) continue;
+
+            const target = getPiece(row, col);
+
+            if (
+                target &&
+                target.type === "soldier" &&
+                target.team === piece.team
+            ) {
+                targets.push(target);
+            }
+        }
+    }
+
+    return targets;
+}
+
+function apcDropSquares(row, col) {
+    return {
+        left: inside(row, col - 1) && !getPiece(row, col - 1),
+        right: inside(row, col + 1) && !getPiece(row, col + 1)
+    };
+}
+
+function apcDestinationValid(piece, row, col, passengerCount) {
+    if (!apcCanMove(piece, row, col)) return false;
+
+    if (passengerCount === 0) return true;
+
+    const drops = apcDropSquares(row, col);
+
+    if (passengerCount === 1) {
+        return drops.left || drops.right;
+    }
+
+    if (passengerCount === 2) {
+        return drops.left && drops.right;
+    }
+
+    return false;
+}
+
+
+/* =========================================
+   MOVEMENT VALIDATION
+========================================= */
+
+function canMove(piece, row, col) {
+    if (!piece || !inside(row, col)) return false;
+
+    if (piece.type === "soldier") {
+        return soldierMove(piece, row, col);
+    }
+
+    if (piece.type === "tank") {
+        return tankMove(piece, row, col);
+    }
+
+    if (piece.type === "artillery") {
+        if (specialMode && piece === selectedPiece) {
+            return artillerySpecial(piece, row, col);
+        }
+
+        return artilleryMove(piece, row, col);
+    }
+
+    if (piece.type === "apc") {
+        if (selectedPassengers.length > 0) {
+            return apcDestinationValid(
+                piece,
+                row,
+                col,
+                selectedPassengers.length
+            );
+        }
+
+        return apcCanMove(piece, row, col);
+    }
+
+    // Special Force and Leader have no movement rules established yet.
+    return false;
+}
+
+function canAttack(piece, row, col) {
+    const target = getPiece(row, col);
+
+    if (!target || target.team === piece.team) return false;
+
+    if (piece.type === "soldier") {
+        return soldierAttack(piece, row, col);
+    }
+
+    if (piece.type === "tank") {
+        return tankMove(piece, row, col);
+    }
+
+    if (piece.type === "artillery") {
+        return specialMode && artillerySpecial(piece, row, col);
+    }
+
+    if (piece.type === "apc") {
+        return (
+            piece.passengers.length === 0 &&
+            selectedPassengers.length === 0 &&
+            apcCanMove(piece, row, col)
+        );
+    }
+
+    return false;
+}
+
+
+/* =========================================
+   RENDERING
+========================================= */
+
+function render() {
+    boardElement.innerHTML = "";
+
+    for (let row = 0; row < SIZE; row++) {
+        for (let col = 0; col < SIZE; col++) {
+            const square = document.createElement("div");
+
+            square.className =
+                "square " + ((row + col) % 2 === 0 ? "light" : "dark");
+
+            square.dataset.row = row;
+            square.dataset.col = col;
+
+            const piece = getPiece(row, col);
+
+            if (piece) {
+                const img = document.createElement("img");
+
+                img.className = "piece";
+                img.src = textures[piece.team][piece.type];
+                img.alt = piece.type;
+
+                square.appendChild(img);
+
+                if (piece.type === "artillery") {
+                    const counter = document.createElement("div");
+
+                    counter.className = "counter artillery-counter";
+                    counter.textContent = piece.charges;
+
+                    counter.title = "Toggle special attack mode";
+
+                    counter.addEventListener("click", event => {
+                        event.stopPropagation();
+                        toggleArtilleryMode(piece);
+                    });
+
+                    square.appendChild(counter);
+                }
+
+                if (
+                    piece.type === "apc" &&
+                    piece.passengers.length > 0
+                ) {
+                    const counter = document.createElement("div");
+
+                    counter.className = "counter apc-counter";
+                    counter.textContent = piece.passengers.length;
+
+                    square.appendChild(counter);
+                }
+            }
+
+            if (
+                selectedPiece &&
+                selectedPiece.row === row &&
+                selectedPiece.col === col
+            ) {
+                square.classList.add("selected");
+            }
+
+            if (
+                selectedPassengers.some(
+                    passenger =>
+                        passenger.row === row &&
+                        passenger.col === col
+                )
+            ) {
+                square.classList.add("passenger-selected");
+            }
+
+            if (selectedPiece && !pendingDrop) {
+                const target = getPiece(row, col);
+
+                if (
+                    selectedPiece.type === "apc" &&
+                    selectedPassengers.length === 0 &&
+                    apcPickupTargets(selectedPiece).includes(target)
+                ) {
+                    square.classList.add("pickup");
+                } else if (target && canAttack(selectedPiece, row, col)) {
+                    square.classList.add("attack");
+                } else if (!target && canMove(selectedPiece, row, col)) {
+                    square.classList.add("move");
+                }
+            }
+
+            if (pendingDrop) {
+                const { row: dropRow, col: dropCol } = pendingDrop;
+
+                if (
+                    row === dropRow &&
+                    col === dropCol - 1 &&
+                    inside(row, col)
+                ) {
+                    square.classList.add("move");
+                }
+
+                if (
+                    row === dropRow &&
+                    col === dropCol + 1 &&
+                    inside(row, col)
+                ) {
+                    square.classList.add("move");
+                }
+            }
+
+            square.addEventListener("click", () => {
+                handleSquareClick(row, col);
+            });
+
+            boardElement.appendChild(square);
+        }
+    }
+
+    finishButton.disabled = !pendingDrop;
+    updateStatusText();
+}
+
+function updateStatusText() {
+    if (gameOver) return;
+
+    if (pendingDrop) {
+        statusElement.textContent =
+            "Choose a left or right square to drop the soldier.";
+        return;
+    }
+
+    if (selectedPiece && selectedPiece.type === "apc") {
+        if (selectedPassengers.length > 0) {
+            statusElement.textContent =
+                `${capitalize(currentTurn)}: Choose an APC destination. ` +
+                `Carrying ${selectedPassengers.length} soldier(s).`;
+        } else {
+            statusElement.textContent =
+                `${capitalize(currentTurn)}: Select nearby soldiers to pick up, or move/attack with the APC.`;
+        }
+
+        return;
+    }
+
+    if (specialMode) {
+        statusElement.textContent =
+            `${capitalize(currentTurn)}: Artillery special attack active.`;
+        return;
+    }
+
+    statusElement.textContent =
+        `${capitalize(currentTurn)}'s turn`;
+}
+
+function capitalize(text) {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+
+/* =========================================
+   ARTILLERY MODE
+========================================= */
+
+function toggleArtilleryMode(piece) {
+    if (gameOver) return;
+    if (piece.team !== currentTurn) return;
+    if (piece.type !== "artillery") return;
+    if (piece.charges <= 0) return;
+
+    if (selectedPiece !== piece) {
+        selectedPiece = piece;
+        selectedPassengers = [];
+        pendingDrop = null;
+    }
+
+    specialMode = !specialMode;
+
+    render();
+}
+
+
+/* =========================================
+   APC PICKUP
+========================================= */
+
+function togglePassenger(piece) {
+    if (!selectedPiece || selectedPiece.type !== "apc") return;
+
+    if (piece.type !== "soldier") return;
+    if (piece.team !== currentTurn) return;
+
+    const targets = apcPickupTargets(selectedPiece);
+
+    if (!targets.includes(piece)) return;
+
+    const index = selectedPassengers.indexOf(piece);
+
+    if (index !== -1) {
+        selectedPassengers.splice(index, 1);
+    } else {
+        if (selectedPassengers.length >= 2) {
+            updateStatus("An APC can carry only 2 soldiers.");
+            return;
+        }
+
+        selectedPassengers.push(piece);
+    }
+
+    render();
+}
+
+function removePassengerFromBoard(passenger) {
+    if (board[passenger.row][passenger.col] === passenger) {
+        board[passenger.row][passenger.col] = null;
+    }
+}
+
+
+/* =========================================
+   APC MOVEMENT AND DROP-OFF
+========================================= */
+
+function moveAPC(piece, row, col) {
+    const passengerCount = selectedPassengers.length;
+
+    if (!apcDestinationValid(piece, row, col, passengerCount)) {
+        return false;
+    }
+
+    const oldRow = piece.row;
+    const oldCol = piece.col;
+
+    // Validate everything before changing the board.
+    const drops = apcDropSquares(row, col);
+
+    if (passengerCount === 1 && !drops.left && !drops.right) {
+        return false;
+    }
+
+    if (passengerCount === 2 && (!drops.left || !drops.right)) {
+        return false;
+    }
+
+    // Empty APC can attack normally.
+    const target = getPiece(row, col);
+
+    if (target && target.team !== piece.team) {
+        if (passengerCount !== 0) return false;
+        if (!apcCanMove(piece, row, col)) return false;
+
+        board[oldRow][oldCol] = null;
+        board[row][col] = piece;
+
+        piece.row = row;
+        piece.col = col;
+
+        finishTurnAfterMove(target);
+        return true;
+    }
+
+    // Remove picked-up soldiers only after destination validation.
+    for (const passenger of selectedPassengers) {
+        removePassengerFromBoard(passenger);
+    }
+
+    board[oldRow][oldCol] = null;
+    board[row][col] = piece;
+
+    piece.row = row;
+    piece.col = col;
+
+    piece.passengers.push(...selectedPassengers);
+
+    selectedPassengers = [];
+
+    if (passengerCount === 0) {
+        switchTurn();
+        return true;
+    }
+
+    if (passengerCount === 2) {
+        // Both drop squares were checked before the move.
+        const leftSoldier = piece.passengers.shift();
+        const rightSoldier = piece.passengers.shift();
+
+        placeDroppedSoldier(leftSoldier, row, col - 1);
+        placeDroppedSoldier(rightSoldier, row, col + 1);
+
+        switchTurn();
+        return true;
+    }
+
+    // One passenger: player chooses left or right.
+    pendingDrop = {
+        row,
+        col,
+        apc: piece
+    };
+
+    apcPhase = "DROPOFF";
+
+    render();
+    return true;
+}
+
+function placeDroppedSoldier(soldier, row, col) {
+    soldier.row = row;
+    soldier.col = col;
+
+    board[row][col] = soldier;
+}
+
+function completeSingleDrop(row, col) {
+    if (!pendingDrop) return;
+
+    const apc = pendingDrop.apc;
+
+    if (row !== pendingDrop.row) return;
+
+    if (Math.abs(col - pendingDrop.col) !== 1) return;
+
+    if (!inside(row, col)) return;
+    if (getPiece(row, col)) return;
+
+    if (apc.passengers.length !== 1) return;
+
+    const soldier = apc.passengers.shift();
+
+    placeDroppedSoldier(soldier, row, col);
+
+    pendingDrop = null;
+    apcPhase = null;
+
+    switchTurn();
+}
+
+
+/* =========================================
+   NORMAL MOVE COMMIT
+========================================= */
+
+function finishTurnAfterMove(capturedPiece) {
+    if (capturedPiece) {
+        if (capturedPiece.type === "leader") {
+            gameOver = true;
+            statusElement.textContent =
+                `${capitalize(currentTurn)} wins! The enemy Leader was captured.`;
+            selectedPiece = null;
+            render();
+            return;
+        }
+    }
+
+    switchTurn();
+}
+
+function movePiece(piece, row, col) {
+    const target = getPiece(row, col);
+
+    if (piece.type === "apc") {
+        return moveAPC(piece, row, col);
+    }
+
+    if (piece.type === "artillery" && specialMode) {
+        if (!artillerySpecial(piece, row, col)) return false;
+
+        if (target.type === "leader") {
+            gameOver = true;
+            board[row][col] = null;
+            piece.charges--;
+
+            selectedPiece = null;
+            specialMode = false;
+
+            statusElement.textContent =
+                `${capitalize(currentTurn)} wins! The enemy Leader was destroyed.`;
+
+            render();
+            return true;
+        }
+
+        board[row][col] = null;
+
+        piece.charges--;
+
+        // Artillery never leaves its original square.
+        switchTurn();
+        return true;
+    }
+
+    if (!canMove(piece, row, col)) return false;
+
+    board[piece.row][piece.col] = null;
+
+    if (target && target.type === "leader") {
+        board[row][col] = piece;
+
+        piece.row = row;
+        piece.col = col;
+
+        gameOver = true;
+        selectedPiece = null;
+
+        statusElement.textContent =
+            `${capitalize(currentTurn)} wins! The enemy Leader was captured.`;
+
+        render();
+        return true;
+    }
+
+    board[row][col] = piece;
+
+    piece.row = row;
+    piece.col = col;
+
+    switchTurn();
+    return true;
+}
+
+
+/* =========================================
+   CLICK HANDLING
+========================================= */
+
+function handleSquareClick(row, col) {
+    if (gameOver) return;
+
+    const clickedPiece = getPiece(row, col);
+
+    // Drop-off selection takes priority.
+    if (pendingDrop) {
+        completeSingleDrop(row, col);
+        return;
+    }
+
+    // APC passenger selection.
+    if (
+        selectedPiece &&
+        selectedPiece.type === "apc" &&
+        clickedPiece &&
+        clickedPiece.type === "soldier" &&
+        clickedPiece.team === currentTurn
+    ) {
+        togglePassenger(clickedPiece);
+        return;
+    }
+
+    // Select a piece.
+    if (!selectedPiece) {
+        if (!clickedPiece || clickedPiece.team !== currentTurn) return;
+
+        selectedPiece = clickedPiece;
+        specialMode = false;
+        selectedPassengers = [];
+
+        render();
+        return;
+    }
+
+    // Clicking another friendly piece changes selection.
+    if (
+        clickedPiece &&
+        clickedPiece.team === currentTurn &&
+        clickedPiece !== selectedPiece
+    ) {
+        selectedPiece = clickedPiece;
+        specialMode = false;
+        selectedPassengers = [];
+
+        render();
+        return;
+    }
+
+    // Clicking the selected square deselects it.
+    if (
+        row === selectedPiece.row &&
+        col === selectedPiece.col
+    ) {
+        selectedPiece = null;
+        specialMode = false;
+        selectedPassengers = [];
+
+        render();
+        return;
+    }
+
+    // Attempt movement or attack.
+    const moved = movePiece(selectedPiece, row, col);
+
+    if (!moved) {
+        render();
+    }
+}
+
+
+/* =========================================
+   BUTTONS
+========================================= */
+
+document.getElementById("cancelButton").addEventListener("click", () => {
+    if (pendingDrop) return;
+
+    selectedPiece = null;
+    specialMode = false;
+    selectedPassengers = [];
+
+    render();
+});
+
+finishButton.addEventListener("click", () => {
+    if (!pendingDrop) return;
+
+    // A one-passenger APC must complete its drop-off.
+});
+
+
+/* =========================================
+   START
+========================================= */
+
+initializeGame();
+
+</script>
+</body>
+</html>
