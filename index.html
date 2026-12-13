@@ -4,1136 +4,669 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BattleChess Simulator</title>
-
 <style>
-* { box-sizing: border-box; }
-
-body {
-    margin: 0;
-    padding: 15px;
-    background: #17191f;
-    color: white;
-    font-family: Arial, sans-serif;
-    text-align: center;
-}
-
-#board {
-    width: min(90vw, 600px);
-    aspect-ratio: 1;
-    margin: 20px auto;
-    display: grid;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-    grid-template-rows: repeat(8, minmax(0, 1fr));
-    border: 4px solid #252525;
-}
-
-.square {
-    position: relative;
-    min-width: 0;
-    min-height: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-    cursor: pointer;
-}
-
-.light { background: #e5d6b8; }
-.dark { background: #77916b; }
-
-.square img {
-    width: 88%;
-    height: 88%;
-    object-fit: contain;
-    pointer-events: none;
-}
-
-.selected {
-    outline: 4px solid #ffeb3b;
-    outline-offset: -4px;
-}
-
-.valid-move::after {
-    content: "";
-    position: absolute;
-    width: 25%;
-    height: 25%;
-    border-radius: 50%;
-    background: #2196f0;
-    pointer-events: none;
-}
-
-.valid-attack::after {
-    content: "";
-    position: absolute;
-    inset: 3px;
-    border: 4px solid red;
-    border-radius: 50%;
-    pointer-events: none;
-}
-
-.valid-pickup::after {
-    content: "";
-    position: absolute;
-    width: 27%;
-    height: 27%;
-    border-radius: 50%;
-    background: #ffdf22;
-    border: 2px solid #8b6b00;
-    pointer-events: none;
-}
-
-.valid-escape {
-    outline: 4px solid #00e676;
-    outline-offset: -4px;
-}
-
-.passenger-selected {
-    outline: 4px solid #ffdf22;
-    outline-offset: -4px;
-}
-
-.artillery-counter,
-.apc-counter {
-    position: absolute;
-    right: 2px;
-    top: 2px;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    font-size: 13px;
-    font-weight: bold;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    z-index: 3;
-    border: 1px solid white;
-}
-
-.artillery-counter {
-    background: #e00000;
-    color: white;
-    cursor: pointer;
-}
-
-.artillery-counter.empty {
-    background: #555;
-}
-
-.artillery-counter.active {
-    outline: 3px solid yellow;
-}
-
-.apc-counter {
-    background: #e4c000;
-    color: #171717;
-    pointer-events: none;
-}
-
-#status {
-    margin: 12px;
-    font-weight: bold;
-    font-size: 18px;
-}
-
-#mode {
-    color: #ff7777;
-    min-height: 20px;
-    font-weight: bold;
-}
-
-button {
-    background: #343945;
-    color: white;
-    border: none;
-    padding: 12px 20px;
-    border-radius: 8px;
-    cursor: pointer;
-    margin: 5px;
-}
-
-#declineEscape {
-    background: #a32626;
-    display: none;
-}
+*{box-sizing:border-box}
+body{margin:0;padding:15px;background:#17191f;color:white;font-family:Arial,sans-serif;text-align:center}
+#board{width:min(90vw,600px);aspect-ratio:1;margin:20px auto;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));border:4px solid #252525}
+.square{position:relative;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer}
+.light{background:#e5d6b8}.dark{background:#77916b}
+.square img{width:88%;height:88%;object-fit:contain;pointer-events:none}
+.selected{outline:4px solid #ffeb3b;outline-offset:-4px}
+.valid-move::after{content:"";position:absolute;width:25%;height:25%;border-radius:50%;background:#2196f0;pointer-events:none}
+.valid-attack::after{content:"";position:absolute;inset:3px;border:4px solid red;border-radius:50%;pointer-events:none}
+.valid-pickup::after{content:"";position:absolute;width:27%;height:27%;border-radius:50%;background:#ffdf22;border:2px solid #8b6b00;pointer-events:none}
+.valid-escape{outline:4px solid #00e676;outline-offset:-4px}
+.valid-evac{outline:4px solid #00bcd4;outline-offset:-4px}
+.passenger-selected{outline:4px solid #ffdf22;outline-offset:-4px}
+.artillery-counter,.apc-counter{position:absolute;right:2px;top:2px;width:22px;height:22px;border-radius:50%;font-size:13px;font-weight:bold;display:flex;justify-content:center;align-items:center;z-index:3;border:1px solid white}
+.artillery-counter{background:#e00000;color:white;cursor:pointer}
+.artillery-counter.empty{background:#555}
+.artillery-counter.active{outline:3px solid yellow}
+.apc-counter{background:#e4c000;color:#171717;pointer-events:none}
+#status{margin:12px;font-weight:bold;font-size:18px}
+#mode{color:#ff7777;min-height:24px;font-weight:bold}
+button{background:#343945;color:white;border:none;padding:12px 20px;border-radius:8px;cursor:pointer;margin:5px}
+#declineEscape,#skipFinalMove{display:none}
+#declineEscape{background:#a32626}
+#skipFinalMove{background:#8a6518}
 </style>
 </head>
-
 <body>
-
 <h1>⚔️ BattleChess</h1>
 <div id="status">White's turn</div>
 <div id="mode"></div>
-
 <div id="board"></div>
-
 <button onclick="resetGame()">Reset Game</button>
 <button onclick="exitSpecialMode()">Exit Special Attack</button>
 <button id="declineEscape" onclick="declineSpecialEscape()">Decline Escape</button>
+<button id="skipFinalMove" onclick="skipFinalMove()">Skip Final Move</button>
 
 <script>
-
-// =====================================
-// TEXTURES
-// =====================================
-
-const textures = {
-    white: {
-        soldier: "images/White_pawn.png",
-        tank: "images/White_rook.png",
-        artillery: "images/White_knight.png",
-        apc: "images/White_bishop.png",
-        specialForce: "images/White_queen.png",
-        leader: "images/White_king.png"
-    },
-
-    black: {
-        soldier: "images/Black_pawn.png",
-        tank: "images/Black_rook.png",
-        artillery: "images/Black_knight.png",
-        apc: "images/Black_bishop.png",
-        specialForce: "images/Black_queen.png",
-        leader: "images/black_leader.png"
-    }
+const textures={
+ white:{soldier:"images/White_pawn.png",tank:"images/White_rook.png",artillery:"images/White_knight.png",apc:"images/White_bishop.png",specialForce:"images/White_queen.png",leader:"images/White_king.png"},
+ black:{soldier:"images/Black_pawn.png",tank:"images/Black_rook.png",artillery:"images/Black_knight.png",apc:"images/Black_bishop.png",specialForce:"images/Black_queen.png",leader:"images/black_leader.png"}
 };
 
-
-// =====================================
-// INITIAL PIECES
-// =====================================
-
-const initialPieces = [
-
-    {row:0,col:0,team:"black",type:"tank"},
-    {row:0,col:1,team:"black",type:"artillery"},
-    {row:0,col:2,team:"black",type:"apc"},
-    {row:0,col:3,team:"black",type:"specialForce"},
-    {row:0,col:4,team:"black",type:"leader"},
-    {row:0,col:5,team:"black",type:"apc"},
-    {row:0,col:6,team:"black",type:"artillery"},
-    {row:0,col:7,team:"black",type:"tank"},
-
-    ...Array.from({length:8},(_,col)=>({
-        row:1,col,team:"black",type:"soldier"
-    })),
-
-    ...Array.from({length:8},(_,col)=>({
-        row:6,col,team:"white",type:"soldier"
-    })),
-
-    {row:7,col:0,team:"white",type:"tank"},
-    {row:7,col:1,team:"white",type:"artillery"},
-    {row:7,col:2,team:"white",type:"apc"},
-    {row:7,col:3,team:"white",type:"specialForce"},
-    {row:7,col:4,team:"white",type:"leader"},
-    {row:7,col:5,team:"white",type:"apc"},
-    {row:7,col:6,team:"white",type:"artillery"},
-    {row:7,col:7,team:"white",type:"tank"}
-
+const initialPieces=[
+ {row:0,col:0,team:"black",type:"tank"},
+ {row:0,col:1,team:"black",type:"artillery"},
+ {row:0,col:2,team:"black",type:"apc"},
+ {row:0,col:3,team:"black",type:"specialForce"},
+ {row:0,col:4,team:"black",type:"leader"},
+ {row:0,col:5,team:"black",type:"apc"},
+ {row:0,col:6,team:"black",type:"artillery"},
+ {row:0,col:7,team:"black",type:"tank"},
+ ...Array.from({length:8},(_,col)=>({row:1,col,team:"black",type:"soldier"})),
+ ...Array.from({length:8},(_,col)=>({row:6,col,team:"white",type:"soldier"})),
+ {row:7,col:0,team:"white",type:"tank"},
+ {row:7,col:1,team:"white",type:"artillery"},
+ {row:7,col:2,team:"white",type:"apc"},
+ {row:7,col:3,team:"white",type:"specialForce"},
+ {row:7,col:4,team:"white",type:"leader"},
+ {row:7,col:5,team:"white",type:"apc"},
+ {row:7,col:6,team:"white",type:"artillery"},
+ {row:7,col:7,team:"white",type:"tank"}
 ];
 
+let pieces=[],selected=null,currentTurn="white",specialMode=false;
+let selectedPassengers=[],pendingDrop=null,pendingEscape=null;
+let pendingEvacuation=null;
+let checkmateState=null;
+let gameOver=false;
+const board=document.getElementById("board");
 
-// =====================================
-// GAME STATE
-// =====================================
-
-let pieces = [];
-let selected = null;
-let currentTurn = "white";
-let specialMode = false;
-
-// APC state
-let selectedPassengers = [];
-let pendingDrop = null;
-
-// Special Force escape state
-let pendingEscape = null;
-
-const board = document.getElementById("board");
-
-
-// =====================================
-// RESET
-// =====================================
-
-function resetGame() {
-    pieces = initialPieces.map(p => ({
-        ...p,
-        specialAttacks: p.type === "artillery" ? 3 : undefined,
-        passengers: p.type === "apc" ? [] : undefined,
-        escapeAvailable: p.type === "specialForce"
-    }));
-
-    selected = null;
-    currentTurn = "white";
-    specialMode = false;
-
-    selectedPassengers = [];
-    pendingDrop = null;
-    pendingEscape = null;
-
-    renderBoard();
+function resetGame(){
+ pieces=initialPieces.map(p=>({
+  ...p,
+  specialAttacks:p.type==="artillery"?3:undefined,
+  passengers:p.type==="apc"?[]:undefined,
+  escapeAvailable:p.type==="specialForce",
+  moveAvailable:p.type==="leader",
+  evacuationsRemaining:p.type==="leader"?2:undefined
+ }));
+ selected=null;currentTurn="white";specialMode=false;
+ selectedPassengers=[];pendingDrop=null;pendingEscape=null;
+ pendingEvacuation=null;checkmateState=null;gameOver=false;
+ renderBoard();
 }
 
+function getPiece(row,col){return pieces.find(p=>p.row===row&&p.col===col)}
+function isInside(row,col){return row>=0&&row<8&&col>=0&&col<8}
+function otherTeam(team){return team==="white"?"black":"white"}
 
-// =====================================
-// PIECE LOOKUP
-// =====================================
-
-function getPiece(row,col) {
-    return pieces.find(p => p.row === row && p.col === col);
+function pathClear(piece,row,col,ignorePassengers=false){
+ const dr=Math.sign(row-piece.row),dc=Math.sign(col-piece.col);
+ let r=piece.row+dr,c=piece.col+dc;
+ while(r!==row||c!==col){
+  const obstacle=getPiece(r,c);
+  if(obstacle){
+   if(ignorePassengers&&selectedPassengers.includes(obstacle)){r+=dr;c+=dc;continue}
+   return false;
+  }
+  r+=dr;c+=dc;
+ }
+ return true;
 }
 
-function isInside(row,col) {
-    return row >= 0 && row < 8 && col >= 0 && col < 8;
+function endTurn(){
+ selected=null;specialMode=false;selectedPassengers=[];
+ pendingDrop=null;pendingEscape=null;pendingEvacuation=null;
+ currentTurn=otherTeam(currentTurn);
+ evaluateTurn();
+ renderBoard();
 }
 
-
-// =====================================
-// PATH CHECK
-// =====================================
-
-function pathClear(piece,row,col,ignorePassengers=false) {
-
-    const dr = Math.sign(row-piece.row);
-    const dc = Math.sign(col-piece.col);
-
-    let r = piece.row + dr;
-    let c = piece.col + dc;
-
-    while (r !== row || c !== col) {
-        const obstacle = getPiece(r,c);
-
-        if (obstacle) {
-            if (
-                ignorePassengers &&
-                selectedPassengers.includes(obstacle)
-            ) {
-                r += dr;
-                c += dc;
-                continue;
-            }
-
-            return false;
-        }
-
-        r += dr;
-        c += dc;
-    }
-
-    return true;
+function finishCapture(attacker,target){
+ if(target.type==="leader"){
+  pieces=pieces.filter(p=>p!==target);
+  gameOver=true;
+  selected=null;
+  renderBoard();
+  document.getElementById("status").textContent=
+   attacker.team.toUpperCase()+" WINS! The Leader was captured.";
+  document.getElementById("mode").textContent="🏆 GAME OVER";
+  return true;
+ }
+ return false;
 }
-
-
-// =====================================
-// TURN
-// =====================================
-
-function endTurn() {
-    selected = null;
-    specialMode = false;
-    selectedPassengers = [];
-    pendingDrop = null;
-    pendingEscape = null;
-
-    currentTurn =
-        currentTurn === "white" ? "black" : "white";
-
-    renderBoard();
-}
-
 
 // =====================================
 // SOLDIER
 // =====================================
-
-function soldierMove(piece,row,col) {
-
-    const forward = piece.team === "white" ? -1 : 1;
-    const distance = row-piece.row;
-
-    if (col !== piece.col) return false;
-
-    if (distance !== forward && distance !== forward*2)
-        return false;
-
-    if (getPiece(row,col)) return false;
-
-    if (Math.abs(distance) === 2 &&
-        getPiece(piece.row+forward,col))
-        return false;
-
-    return true;
+function soldierMove(piece,row,col){
+ const forward=piece.team==="white"?-1:1;
+ const distance=row-piece.row;
+ if(col!==piece.col)return false;
+ if(distance!==forward&&distance!==forward*2)return false;
+ if(getPiece(row,col))return false;
+ if(Math.abs(distance)===2&&getPiece(piece.row+forward,col))return false;
+ return true;
 }
-
-function soldierAttack(piece,row,col) {
-
-    const target = getPiece(row,col);
-
-    if (!target || target.team === piece.team)
-        return false;
-
-    const forward = piece.team === "white" ? -1 : 1;
-
-    const dr = row-piece.row;
-    const dc = col-piece.col;
-
-    return (
-        (dr === forward && dc === 0) ||
-        (dr === 0 && Math.abs(dc) === 1)
-    );
+function soldierAttack(piece,row,col){
+ const target=getPiece(row,col);
+ if(!target||target.team===piece.team)return false;
+ const forward=piece.team==="white"?-1:1;
+ const dr=row-piece.row,dc=col-piece.col;
+ return (dr===forward&&dc===0)||(dr===0&&Math.abs(dc)===1);
 }
-
 
 // =====================================
 // TANK
 // =====================================
-
-function tankMove(piece,row,col) {
-
-    const dr = row-piece.row;
-    const dc = col-piece.col;
-
-    const straight =
-        (dr === 0 && dc !== 0) ||
-        (dc === 0 && dr !== 0);
-
-    if (!straight) return false;
-
-    if (Math.abs(dr)+Math.abs(dc) > 3)
-        return false;
-
-    const target = getPiece(row,col);
-
-    if (target && target.team === piece.team)
-        return false;
-
-    return pathClear(piece,row,col);
+function tankMove(piece,row,col){
+ const dr=row-piece.row,dc=col-piece.col;
+ const straight=(dr===0&&dc!==0)||(dc===0&&dr!==0);
+ if(!straight||Math.abs(dr)+Math.abs(dc)>3)return false;
+ const target=getPiece(row,col);
+ if(target&&target.team===piece.team)return false;
+ return pathClear(piece,row,col);
 }
 
-
 // =====================================
-// ARTILLERY NORMAL MOVEMENT
+// ARTILLERY
 // =====================================
-
-function artilleryMove(piece,row,col) {
-    const dr = Math.abs(row-piece.row);
-    const dc = Math.abs(col-piece.col);
-
-    if (dr > 1 || dc > 1) return false;
-    if (dr === 0 && dc === 0) return false;
-
-    if (getPiece(row,col)) return false;
-
-    return true;
+function artilleryMove(piece,row,col){
+ const dr=Math.abs(row-piece.row),dc=Math.abs(col-piece.col);
+ if(dr>1||dc>1||dr===0&&dc===0)return false;
+ return !getPiece(row,col);
 }
-
-
-// =====================================
-// ARTILLERY SPECIAL ATTACK
-// =====================================
-
-function artillerySpecial(piece,row,col) {
-
-    if (piece.specialAttacks <= 0)
-        return false;
-
-    const target = getPiece(row,col);
-
-    if (!target || target.team === piece.team)
-        return false;
-
-    const dr = Math.abs(row-piece.row);
-    const dc = Math.abs(col-piece.col);
-
-    const vertical = dc === 0 && dr >= 1 && dr <= 5;
-    const diagonal = dr === dc && dr >= 1 && dr <= 5;
-
-    return vertical || diagonal;
+function artillerySpecial(piece,row,col){
+ if(piece.specialAttacks<=0)return false;
+ const target=getPiece(row,col);
+ if(!target||target.team===piece.team)return false;
+ const dr=Math.abs(row-piece.row),dc=Math.abs(col-piece.col);
+ return (dc===0&&dr>=1&&dr<=5)||(dr===dc&&dr>=1&&dr<=5);
 }
-
 
 // =====================================
 // SPECIAL FORCE
 // =====================================
-
-function specialForceMove(piece,row,col) {
-
-    const dr = Math.abs(row-piece.row);
-    const dc = Math.abs(col-piece.col);
-
-    if (dr === 0 && dc === 0) return false;
-
-    if (dr > 4 || dc > 4) return false;
-
-    // Horizontal, vertical, or diagonal only.
-    if (dr !== dc && dr !== 0 && dc !== 0)
-        return false;
-
-    const target = getPiece(row,col);
-
-    if (target && target.team === piece.team)
-        return false;
-
-    return pathClear(piece,row,col);
+function specialForceMove(piece,row,col){
+ const dr=Math.abs(row-piece.row),dc=Math.abs(col-piece.col);
+ if(dr===0&&dc===0||dr>4||dc>4)return false;
+ if(dr!==dc&&dr!==0&&dc!==0)return false;
+ const target=getPiece(row,col);
+ if(target&&target.team===piece.team)return false;
+ return pathClear(piece,row,col);
+}
+function specialForceEscapeTargets(piece){
+ const targets=[];
+ for(const direction of [-1,1]){
+  const row=piece.row+direction,col=piece.col;
+  if(isInside(row,col)&&!getPiece(row,col))targets.push({row,col});
+ }
+ return targets;
+}
+function beginSpecialForceEscape(attacker,target){
+ const escapeTargets=specialForceEscapeTargets(target);
+ if(!escapeTargets.length){
+  pieces=pieces.filter(p=>p!==target);
+  attacker.row=target.row;attacker.col=target.col;
+  endTurn();return;
+ }
+ pendingEscape={attacker,target,escapeTargets};
+ selected=null;specialMode=false;selectedPassengers=[];
+ renderBoard();
+}
+function completeSpecialForceEscape(row,col){
+ if(!pendingEscape)return;
+ const {attacker,target,escapeTargets}=pendingEscape;
+ if(!escapeTargets.some(s=>s.row===row&&s.col===col))return;
+ const oldRow=target.row,oldCol=target.col;
+ target.row=row;target.col=col;target.escapeAvailable=false;
+ attacker.row=oldRow;attacker.col=oldCol;
+ endTurn();
+}
+function declineSpecialEscape(){
+ if(!pendingEscape)return;
+ const {attacker,target}=pendingEscape;
+ pieces=pieces.filter(p=>p!==target);
+ attacker.row=target.row;attacker.col=target.col;
+ endTurn();
 }
 
-
 // =====================================
-// SPECIAL FORCE ESCAPE
+// APC
 // =====================================
-
-function specialForceEscapeTargets(piece) {
-
-    const targets = [];
-
-    for (const direction of [-1,1]) {
-
-        const row = piece.row + direction;
-        const col = piece.col;
-
-        if (!isInside(row,col)) continue;
-        if (getPiece(row,col)) continue;
-
-        targets.push({row,col});
-    }
-
-    return targets;
+function apcGeometry(piece,row,col){
+ const dr=Math.abs(row-piece.row),dc=Math.abs(col-piece.col);
+ if(dr===0&&dc===0)return false;
+ return (dr===0&&dc>=1&&dc<=4)||(dr===dc&&dr>=1&&dr<=4);
+}
+function apcPickupTargets(piece){
+ const targets=[];
+ for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){
+  if(dr===0&&dc===0||dc===0)continue;
+  const row=piece.row+dr,col=piece.col+dc;
+  if(!isInside(row,col))continue;
+  const target=getPiece(row,col);
+  if(target&&target.type==="soldier"&&target.team===piece.team)targets.push(target);
+ }
+ return targets;
+}
+function apcTogglePassenger(soldier){
+ const index=selectedPassengers.indexOf(soldier);
+ if(index!==-1){selectedPassengers.splice(index,1);renderBoard();return}
+ if(selectedPassengers.length>=2)return;
+ selectedPassengers.push(soldier);renderBoard();
+}
+function apcDropIsEmpty(piece,row,col){
+ if(!isInside(row,col))return false;
+ const occupant=getPiece(row,col);
+ return !occupant||selectedPassengers.includes(occupant)||occupant===piece;
+}
+function apcDestinationValid(piece,row,col){
+ if(!apcGeometry(piece,row,col))return false;
+ const target=getPiece(row,col);
+ if(target&&target.team===piece.team)return false;
+ if(!pathClear(piece,row,col,true))return false;
+ const count=selectedPassengers.length;
+ if(count===0)return true;
+ if(target)return false;
+ const left=apcDropIsEmpty(piece,row,col-1),right=apcDropIsEmpty(piece,row,col+1);
+ if(count===1)return left||right;
+ if(count===2)return left&&right;
+ return false;
+}
+function moveAPC(piece,row,col){
+ if(!apcDestinationValid(piece,row,col))return false;
+ const target=getPiece(row,col),count=selectedPassengers.length;
+ if(target&&count===0){
+  if(finishCapture(piece,target))return true;
+  pieces=pieces.filter(p=>p!==target);
+  piece.row=row;piece.col=col;endTurn();return true;
+ }
+ const passengers=[...selectedPassengers];
+ for(const soldier of passengers)pieces=pieces.filter(p=>p!==soldier);
+ piece.row=row;piece.col=col;piece.passengers.push(...passengers);
+ selectedPassengers=[];
+ if(count===0){endTurn();return true}
+ if(count===2){
+  const left=piece.passengers.shift(),right=piece.passengers.shift();
+  left.row=row;left.col=col-1;right.row=row;right.col=col+1;
+  pieces.push(left,right);endTurn();return true;
+ }
+ pendingDrop={apc:piece,row,col,soldier:piece.passengers[0]};
+ renderBoard();return true;
+}
+function completeAPCDrop(row,col){
+ if(!pendingDrop)return;
+ const {apc,soldier}=pendingDrop;
+ if(row!==apc.row||Math.abs(col-apc.col)!==1||!isInside(row,col)||getPiece(row,col))return;
+ apc.passengers.shift();soldier.row=row;soldier.col=col;pieces.push(soldier);
+ pendingDrop=null;endTurn();
 }
 
-function beginSpecialForceEscape(attacker,target) {
-
-    const escapeTargets = specialForceEscapeTargets(target);
-
-    // If neither escape square is available, the attack succeeds.
-    if (escapeTargets.length === 0) {
-        pieces = pieces.filter(p => p !== target);
-
-        attacker.row = target.row;
-        attacker.col = target.col;
-
-        endTurn();
-        return;
-    }
-
-    pendingEscape = {
-        attacker,
-        target,
-        escapeTargets
-    };
-
-    selected = null;
-    specialMode = false;
-    selectedPassengers = [];
-
-    renderBoard();
+// =====================================
+// LEADER MOVEMENT + APC EVACUATION
+// =====================================
+function leaderMove(piece,row,col){
+ if(!piece.moveAvailable||!isInside(row,col)||getPiece(row,col))return false;
+ const dr=Math.abs(row-piece.row),dc=Math.abs(col-piece.col);
+ return dr<=1&&dc<=1&&(dr!==0||dc!==0);
+}
+function leaderCanBoardAPC(leader,apc){
+ if(apc.team!==leader.team||apc.type!=="apc"||apc.passengers.length)return false;
+ const dr=Math.abs(leader.row-apc.row),dc=Math.abs(leader.col-apc.col);
+ return (dr===0&&dc>=1&&dc<=3)||(dr===dc&&dr>=1&&dr<=3);
+}
+function leaderAPCs(leader){
+ return pieces.filter(p=>leaderCanBoardAPC(leader,p));
+}
+function evacuationDropSquares(apc,row,col){
+ return [-1,1].map(dc=>({row,col:col+dc})).filter(s=>
+  isInside(s.row,s.col)&&(!getPiece(s.row,s.col)||getPiece(s.row,s.col)===apc)
+ );
+}
+function evacuationDestinationValid(apc,row,col){
+ if(!apcGeometry(apc,row,col)||getPiece(row,col))return false;
+ if(!pathClear(apc,row,col))return false;
+ return evacuationDropSquares(apc,row,col).length>0;
+}
+function beginEvacuation(leader,apc){
+ if(leader.evacuationsRemaining<=0||!leaderCanBoardAPC(leader,apc))return;
+ pendingEvacuation={leader,apc,stage:"destination"};
+ selected=null;specialMode=false;selectedPassengers=[];
+ renderBoard();
+}
+function chooseEvacuationDestination(row,col){
+ if(!pendingEvacuation)return;
+ const {leader,apc}=pendingEvacuation;
+ if(!evacuationDestinationValid(apc,row,col))return;
+ apc.row=row;apc.col=col;
+ const drops=evacuationDropSquares(apc,row,col);
+ pendingEvacuation={leader,apc,stage:"drop",drops};
+ if(drops.length===1){
+  completeEvacuationDrop(drops[0].row,drops[0].col);
+ }else renderBoard();
+}
+function completeEvacuationDrop(row,col){
+ if(!pendingEvacuation||pendingEvacuation.stage!=="drop")return;
+ const {leader,apc,drops}=pendingEvacuation;
+ if(!drops.some(s=>s.row===row&&s.col===col))return;
+ leader.row=row;leader.col=col;
+ leader.evacuationsRemaining--;
+ endTurn();
 }
 
-function completeSpecialForceEscape(row,col) {
-
-    if (!pendingEscape) return;
-
-    const {attacker,target,escapeTargets} = pendingEscape;
-
-    const valid = escapeTargets.some(
-        square => square.row === row && square.col === col
-    );
-
-    if (!valid) return;
-
-    // Save the Special Force's original position.
-    const oldRow = target.row;
-    const oldCol = target.col;
-
-    // Move the Special Force to its escape square.
-    target.row = row;
-    target.col = col;
-    target.escapeAvailable = false;
-
-    // Attacker captures the former position.
-    attacker.row = oldRow;
-    attacker.col = oldCol;
-
-    endTurn();
+// =====================================
+// VALID MOVEMENT
+// =====================================
+function isValidMove(piece,row,col){
+ if(piece.type==="soldier")return soldierMove(piece,row,col)||soldierAttack(piece,row,col);
+ if(piece.type==="tank")return tankMove(piece,row,col);
+ if(piece.type==="artillery")return specialMode&&piece===selected?artillerySpecial(piece,row,col):artilleryMove(piece,row,col);
+ if(piece.type==="apc")return apcDestinationValid(piece,row,col);
+ if(piece.type==="specialForce")return specialForceMove(piece,row,col);
+ if(piece.type==="leader")return leaderMove(piece,row,col);
+ return false;
 }
 
-function declineSpecialEscape() {
+// =====================================
+// CHECK DETECTION
+// =====================================
+function getLeader(team){return pieces.find(p=>p.team===team&&p.type==="leader")}
 
-    if (!pendingEscape) return;
-
-    const {attacker,target} = pendingEscape;
-
-    // The Special Force is killed.
-    pieces = pieces.filter(p => p !== target);
-
-    // The attacker completes its capture.
-    attacker.row = target.row;
-    attacker.col = target.col;
-
-    endTurn();
+function pieceCanAttack(piece,row,col){
+ const target=getPiece(row,col);
+ if(!target||target.team===piece.team)return false;
+ if(piece.type==="soldier")return soldierAttack(piece,row,col);
+ if(piece.type==="tank")return tankMove(piece,row,col);
+ if(piece.type==="artillery")return artillerySpecial(piece,row,col);
+ if(piece.type==="apc"){
+  if(piece.passengers.length)return false;
+  return apcGeometry(piece,row,col)&&pathClear(piece,row,col);
+ }
+ if(piece.type==="specialForce")return specialForceMove(piece,row,col);
+ return false;
 }
 
-
-// =====================================
-// APC GEOMETRY
-// =====================================
-
-function apcGeometry(piece,row,col) {
-
-    const dr = Math.abs(row-piece.row);
-    const dc = Math.abs(col-piece.col);
-
-    if (dr === 0 && dc === 0) return false;
-
-    const horizontal = dr === 0 && dc >= 1 && dc <= 4;
-    const diagonal = dr === dc && dr >= 1 && dr <= 4;
-
-    return horizontal || diagonal;
+function isLeaderInCheck(team){
+ const leader=getLeader(team);
+ if(!leader)return false;
+ return pieces.some(p=>p.team!==team&&pieceCanAttack(p,leader.row,leader.col));
 }
 
+// Test whether a move can remove the current check.
+// This does NOT force the player to make that move.
+function tryMoveForCheck(piece,row,col,team){
+ const snapshot=pieces.map(p=>({...p,passengers:p.passengers?[...p.passengers]:p.passengers}));
+ const original=pieces.find(p=>p===piece);
+ const moving=pieces.find(p=>p.row===piece.row&&p.col===piece.col&&p.team===piece.team&&p.type===piece.type);
+ const target=pieces.find(p=>p.row===row&&p.col===col);
+ if(!moving)return false;
 
-// =====================================
-// APC PICKUP
-// =====================================
-
-function apcPickupTargets(piece) {
-
-    const targets = [];
-
-    for (let dr=-1; dr<=1; dr++) {
-        for (let dc=-1; dc<=1; dc++) {
-
-            if (dr === 0 && dc === 0) continue;
-
-            // No vertical pickup.
-            if (dc === 0) continue;
-
-            const row = piece.row+dr;
-            const col = piece.col+dc;
-
-            if (!isInside(row,col)) continue;
-
-            const target = getPiece(row,col);
-
-            if (
-                target &&
-                target.type === "soldier" &&
-                target.team === piece.team
-            ) {
-                targets.push(target);
-            }
-        }
+ if(moving.type==="artillery"&&target){
+  if(!artillerySpecial(moving,row,col)){pieces=snapshot;return false}
+  pieces=pieces.filter(p=>p!==target);
+  moving.specialAttacks--;
+ }else{
+  if(!isValidMove(moving,row,col)){pieces=snapshot;return false}
+  if(target){
+   if(target.type==="specialForce"&&target.escapeAvailable&&moving.type!=="artillery"){
+    const escape=specialForceEscapeTargets(target);
+    if(escape.length){
+     const oldRow=target.row,oldCol=target.col;
+     target.row=escape[0].row;target.col=escape[0].col;target.escapeAvailable=false;
+     moving.row=oldRow;moving.col=oldCol;
+    }else{
+     pieces=pieces.filter(p=>p!==target);
+     moving.row=row;moving.col=col;
     }
-
-    return targets;
+   }else{
+    pieces=pieces.filter(p=>p!==target);
+    moving.row=row;moving.col=col;
+   }
+  }else{
+   moving.row=row;moving.col=col;
+   if(moving.type==="leader")moving.moveAvailable=false;
+  }
+ }
+ const safe=!isLeaderInCheck(team);
+ pieces=snapshot;
+ return safe;
 }
 
-function apcTogglePassenger(soldier) {
-
-    const index = selectedPassengers.indexOf(soldier);
-
-    if (index !== -1) {
-        selectedPassengers.splice(index,1);
-        renderBoard();
-        return;
+function hasCheckEscape(team){
+ const friendly=pieces.filter(p=>p.team===team);
+ for(const piece of friendly){
+  for(let row=0;row<8;row++)for(let col=0;col<8;col++){
+   if(piece.type==="leader"&&!piece.moveAvailable)continue;
+   if(piece.type==="apc"&&piece.passengers.length)continue;
+   if(tryMoveForCheck(piece,row,col,team))return true;
+  }
+ }
+ // APC evacuation can also save a Leader.
+ const leader=getLeader(team);
+ if(leader&&leader.evacuationsRemaining>0){
+  for(const apc of leaderAPCs(leader)){
+   for(let row=0;row<8;row++)for(let col=0;col<8;col++){
+    if(!evacuationDestinationValid(apc,row,col))continue;
+    const drops=evacuationDropSquares(apc,row,col);
+    for(const drop of drops){
+     const snapshot=pieces.map(p=>({...p,passengers:p.passengers?[...p.passengers]:p.passengers}));
+     const a=pieces.find(p=>p.row===apc.row&&p.col===apc.col&&p.team===team&&p.type==="apc");
+     const l=getLeader(team);
+     a.row=row;a.col=col;l.row=drop.row;l.col=drop.col;
+     const safe=!isLeaderInCheck(team);
+     pieces=snapshot;
+     if(safe)return true;
     }
-
-    if (selectedPassengers.length >= 2) {
-        return;
-    }
-
-    selectedPassengers.push(soldier);
-    renderBoard();
+   }
+  }
+ }
+ return false;
 }
 
-
-// =====================================
-// APC DROP VALIDATION
-// =====================================
-
-function apcDropIsEmpty(piece,row,col) {
-
-    if (!isInside(row,col)) return false;
-
-    const occupant = getPiece(row,col);
-
-    if (!occupant) return true;
-
-    if (selectedPassengers.includes(occupant)) return true;
-
-    if (occupant === piece) return true;
-
-    return false;
+function evaluateTurn(){
+ if(gameOver)return;
+ const leader=getLeader(currentTurn);
+ if(!leader){
+  gameOver=true;
+  document.getElementById("status").textContent=otherTeam(currentTurn).toUpperCase()+" WINS!";
+  return;
+ }
+ if(checkmateState&&checkmateState.stage==="capture")return;
+ if(isLeaderInCheck(currentTurn)&&!hasCheckEscape(currentTurn)){
+  checkmateState={team:currentTurn,stage:"final"};
+ }
 }
 
-function apcDestinationValid(piece,row,col) {
-
-    if (!apcGeometry(piece,row,col)) return false;
-
-    const target = getPiece(row,col);
-
-    if (target && target.team === piece.team)
-        return false;
-
-    if (!pathClear(piece,row,col,true))
-        return false;
-
-    const passengerCount = selectedPassengers.length;
-
-    if (passengerCount === 0)
-        return true;
-
-    if (target)
-        return false;
-
-    const leftEmpty = apcDropIsEmpty(piece,row,col-1);
-    const rightEmpty = apcDropIsEmpty(piece,row,col+1);
-
-    if (passengerCount === 1)
-        return leftEmpty || rightEmpty;
-
-    if (passengerCount === 2)
-        return leftEmpty && rightEmpty;
-
-    return false;
+// =====================================
+// ARTILLERY MODE
+// =====================================
+function exitSpecialMode(){specialMode=false;selected=null;renderBoard()}
+function toggleSpecialMode(piece){
+ if(gameOver||piece.team!==currentTurn||piece.type!=="artillery"||piece.specialAttacks<=0)return;
+ if(specialMode&&selected===piece){exitSpecialMode();return}
+ selected=piece;selectedPassengers=[];specialMode=true;renderBoard();
 }
 
-
 // =====================================
-// APC MOVEMENT
+// CHECKMATE FINAL MOVE
 // =====================================
-
-function moveAPC(piece,row,col) {
-
-    if (!apcDestinationValid(piece,row,col))
-        return false;
-
-    const target = getPiece(row,col);
-    const passengerCount = selectedPassengers.length;
-
-    if (target && passengerCount === 0) {
-
-        pieces = pieces.filter(p => p !== target);
-
-        piece.row = row;
-        piece.col = col;
-
-        endTurn();
-        return true;
-    }
-
-    const passengers = [...selectedPassengers];
-
-    for (const soldier of passengers) {
-        pieces = pieces.filter(p => p !== soldier);
-    }
-
-    piece.row = row;
-    piece.col = col;
-
-    piece.passengers.push(...passengers);
-
-    selectedPassengers = [];
-
-    if (passengerCount === 0) {
-        endTurn();
-        return true;
-    }
-
-    if (passengerCount === 2) {
-
-        const leftSoldier = piece.passengers.shift();
-        const rightSoldier = piece.passengers.shift();
-
-        leftSoldier.row = row;
-        leftSoldier.col = col-1;
-
-        rightSoldier.row = row;
-        rightSoldier.col = col+1;
-
-        pieces.push(leftSoldier,rightSoldier);
-
-        endTurn();
-        return true;
-    }
-
-    pendingDrop = {
-        apc: piece,
-        row,
-        col,
-        soldier: piece.passengers[0]
-    };
-
-    renderBoard();
-    return true;
+function skipFinalMove(){
+ if(!checkmateState||checkmateState.stage!=="final")return;
+ checkmateState.stage="capture";
+ currentTurn=otherTeam(checkmateState.team);
+ selected=null;specialMode=false;
+ renderBoard();
 }
 
-
 // =====================================
-// APC DROP-OFF
+// RENDER
 // =====================================
+function renderBoard(){
+ board.innerHTML="";
+ document.getElementById("declineEscape").style.display=pendingEscape?"inline-block":"none";
+ document.getElementById("skipFinalMove").style.display=
+  checkmateState&&checkmateState.stage==="final"?"inline-block":"none";
 
-function completeAPCDrop(row,col) {
+ for(let row=0;row<8;row++)for(let col=0;col<8;col++){
+  const square=document.createElement("div");
+  square.className="square "+((row+col)%2===0?"light":"dark");
+  const piece=getPiece(row,col);
 
-    if (!pendingDrop) return;
+  if(selected&&selected.row===row&&selected.col===col)square.classList.add("selected");
 
-    const {apc,soldier} = pendingDrop;
+  if(selected&&selected.type==="apc"&&!pendingDrop&&selectedPassengers.length<2&&apcPickupTargets(selected).includes(piece))square.classList.add("valid-pickup");
+  if(selectedPassengers.includes(piece))square.classList.add("passenger-selected");
 
-    if (row !== apc.row) return;
-    if (Math.abs(col-apc.col) !== 1) return;
-    if (!isInside(row,col)) return;
-    if (getPiece(row,col)) return;
+  if(selected&&!pendingDrop&&!pendingEscape&&!pendingEvacuation&&isValidMove(selected,row,col)){
+   if(piece)square.classList.add("valid-attack");else square.classList.add("valid-move");
+  }
 
-    apc.passengers.shift();
+  if(selected&&selected.type==="leader"&&!pendingEvacuation&&leaderAPCs(selected).includes(piece))square.classList.add("valid-evac");
 
-    soldier.row = row;
-    soldier.col = col;
+  if(pendingDrop&&row===pendingDrop.row&&Math.abs(col-pendingDrop.col)===1&&apcDropIsEmpty(pendingDrop.apc,row,col))square.classList.add("valid-move");
 
-    pieces.push(soldier);
+  if(pendingEscape&&pendingEscape.escapeTargets.some(s=>s.row===row&&s.col===col))square.classList.add("valid-escape");
 
-    pendingDrop = null;
+  if(pendingEvacuation){
+   if(pendingEvacuation.stage==="destination"&&evacuationDestinationValid(pendingEvacuation.apc,row,col))square.classList.add("valid-move");
+   if(pendingEvacuation.stage==="drop"&&pendingEvacuation.drops.some(s=>s.row===row&&s.col===col))square.classList.add("valid-escape");
+  }
 
-    endTurn();
+  if(piece){
+   const img=document.createElement("img");
+   img.src=textures[piece.team][piece.type];img.alt=piece.team+" "+piece.type;square.appendChild(img);
+
+   if(piece.type==="artillery"){
+    const counter=document.createElement("div");
+    counter.className="artillery-counter";
+    if(piece.specialAttacks===0)counter.classList.add("empty");
+    if(specialMode&&selected===piece)counter.classList.add("active");
+    counter.textContent=piece.specialAttacks;
+    counter.addEventListener("click",event=>{event.stopPropagation();toggleSpecialMode(piece)});
+    square.appendChild(counter);
+   }
+   if(piece.type==="apc"&&piece.passengers.length){
+    const counter=document.createElement("div");
+    counter.className="apc-counter";counter.textContent=piece.passengers.length;square.appendChild(counter);
+   }
+  }
+  square.addEventListener("click",()=>handleClick(row,col));
+  board.appendChild(square);
+ }
+
+ const leader=getLeader(currentTurn);
+ const inCheck=leader&&isLeaderInCheck(currentTurn);
+ let status=currentTurn.charAt(0).toUpperCase()+currentTurn.slice(1)+"'s turn";
+ if(checkmateState&&checkmateState.stage==="final")status=currentTurn.toUpperCase()+" IS CHECKMATED!";
+ else if(checkmateState&&checkmateState.stage==="capture")status="CHECKMATE — "+currentTurn.toUpperCase()+" CAN CAPTURE THE LEADER!";
+ else if(inCheck)status+=" — CHECK!";
+ if(gameOver)status="GAME OVER";
+ document.getElementById("status").textContent=status;
+
+ let message="";
+ if(pendingEscape)message="🪖 SPECIAL FORCE UNDER ATTACK! Choose an escape square or decline.";
+ else if(pendingDrop)message="🚚 Choose left or right to drop off the soldier.";
+ else if(pendingEvacuation?.stage==="destination")message="👑 Choose the APC's destination for Leader evacuation.";
+ else if(pendingEvacuation?.stage==="drop")message="👑 Choose the Leader's left or right drop-off square.";
+ else if(checkmateState?.stage==="final")message="CHECKMATE! Make one optional final move with any friendly piece, or skip it.";
+ else if(checkmateState?.stage==="capture")message="The Leader is still threatened. Capture it to win!";
+ else if(selected?.type==="leader")message="👑 Normal move: "+(selected.moveAvailable?"available":"used")+". Evacuations remaining: "+selected.evacuationsRemaining+". Select a nearby APC to evacuate.";
+ else if(selected?.type==="apc")message=selectedPassengers.length?"🚚 APC carrying "+selectedPassengers.length+" soldier(s). Choose a destination.":"🚚 Select up to 2 nearby friendly soldiers, or move the APC.";
+ else if(specialMode)message="🎯 ARTILLERY SPECIAL ATTACK MODE";
+ document.getElementById("mode").textContent=message;
 }
-
-
-// =====================================
-// VALID MOVE
-// =====================================
-
-function isValidMove(piece,row,col) {
-
-    if (piece.type === "soldier") {
-        return soldierMove(piece,row,col) ||
-               soldierAttack(piece,row,col);
-    }
-
-    if (piece.type === "tank") {
-        return tankMove(piece,row,col);
-    }
-
-    if (piece.type === "artillery") {
-        if (specialMode && piece === selected) {
-            return artillerySpecial(piece,row,col);
-        }
-
-        return artilleryMove(piece,row,col);
-    }
-
-    if (piece.type === "apc") {
-        return apcDestinationValid(piece,row,col);
-    }
-
-    if (piece.type === "specialForce") {
-        return specialForceMove(piece,row,col);
-    }
-
-    return false;
-}
-
-
-// =====================================
-// ARTILLERY SPECIAL MODE
-// =====================================
-
-function exitSpecialMode() {
-    specialMode = false;
-    selected = null;
-    renderBoard();
-}
-
-function toggleSpecialMode(piece) {
-
-    if (piece.team !== currentTurn) return;
-    if (piece.type !== "artillery") return;
-    if (piece.specialAttacks <= 0) return;
-
-    if (specialMode && selected === piece) {
-        exitSpecialMode();
-        return;
-    }
-
-    selected = piece;
-    selectedPassengers = [];
-    specialMode = true;
-
-    renderBoard();
-}
-
-
-// =====================================
-// RENDER BOARD
-// =====================================
-
-function renderBoard() {
-
-    board.innerHTML = "";
-
-    document.getElementById("declineEscape").style.display =
-        pendingEscape ? "inline-block" : "none";
-
-    for (let row=0; row<8; row++) {
-
-        for (let col=0; col<8; col++) {
-
-            const square = document.createElement("div");
-
-            square.className =
-                "square " +
-                ((row+col)%2===0 ? "light":"dark");
-
-            const piece = getPiece(row,col);
-
-            if (
-                selected &&
-                selected.row===row &&
-                selected.col===col
-            ) {
-                square.classList.add("selected");
-            }
-
-            if (
-                selected &&
-                selected.type === "apc" &&
-                !pendingDrop &&
-                selectedPassengers.length < 2 &&
-                apcPickupTargets(selected).includes(piece)
-            ) {
-                square.classList.add("valid-pickup");
-            }
-
-            if (selectedPassengers.includes(piece)) {
-                square.classList.add("passenger-selected");
-            }
-
-            if (
-                selected &&
-                !pendingDrop &&
-                !pendingEscape &&
-                isValidMove(selected,row,col)
-            ) {
-                if (getPiece(row,col))
-                    square.classList.add("valid-attack");
-                else
-                    square.classList.add("valid-move");
-            }
-
-            if (pendingDrop) {
-                if (
-                    row === pendingDrop.row &&
-                    Math.abs(col-pendingDrop.col) === 1 &&
-                    apcDropIsEmpty(
-                        pendingDrop.apc,
-                        row,
-                        col
-                    )
-                ) {
-                    square.classList.add("valid-move");
-                }
-            }
-
-            if (pendingEscape) {
-                if (
-                    pendingEscape.escapeTargets.some(
-                        target => target.row === row &&
-                                  target.col === col
-                    )
-                ) {
-                    square.classList.add("valid-escape");
-                }
-            }
-
-            if (piece) {
-
-                const img = document.createElement("img");
-
-                img.src = textures[piece.team][piece.type];
-                img.alt = piece.team+" "+piece.type;
-
-                square.appendChild(img);
-
-                if (piece.type === "artillery") {
-
-                    const counter = document.createElement("div");
-
-                    counter.className = "artillery-counter";
-
-                    if (piece.specialAttacks === 0)
-                        counter.classList.add("empty");
-
-                    if (specialMode && selected === piece)
-                        counter.classList.add("active");
-
-                    counter.textContent = piece.specialAttacks;
-
-                    counter.addEventListener("click",event=>{
-                        event.stopPropagation();
-                        toggleSpecialMode(piece);
-                    });
-
-                    square.appendChild(counter);
-                }
-
-                if (
-                    piece.type === "apc" &&
-                    piece.passengers.length > 0
-                ) {
-                    const counter = document.createElement("div");
-
-                    counter.className = "apc-counter";
-                    counter.textContent = piece.passengers.length;
-
-                    square.appendChild(counter);
-                }
-            }
-
-            square.addEventListener("click",()=>{
-                handleClick(row,col);
-            });
-
-            board.appendChild(square);
-        }
-    }
-
-    document.getElementById("status").textContent =
-        currentTurn.charAt(0).toUpperCase()+
-        currentTurn.slice(1)+"'s turn";
-
-    if (pendingEscape) {
-        document.getElementById("mode").textContent =
-            "🪖 SPECIAL FORCE UNDER ATTACK! Choose an escape square or decline.";
-    } else if (pendingDrop) {
-        document.getElementById("mode").textContent =
-            "🚚 Choose left or right to drop off the soldier.";
-    } else if (selected && selected.type === "apc") {
-        document.getElementById("mode").textContent =
-            selectedPassengers.length > 0
-            ? "🚚 APC carrying "+selectedPassengers.length+
-              " soldier(s). Choose a destination."
-            : "🚚 Select up to 2 nearby friendly soldiers, or move the APC.";
-    } else {
-        document.getElementById("mode").textContent =
-            specialMode ? "🎯 ARTILLERY SPECIAL ATTACK MODE" : "";
-    }
-}
-
 
 // =====================================
 // CLICK HANDLING
 // =====================================
+function handleClick(row,col){
+ if(gameOver)return;
 
-function handleClick(row,col) {
+ if(pendingEscape){completeSpecialForceEscape(row,col);return}
+ if(pendingDrop){completeAPCDrop(row,col);return}
 
-    // Special Force escape choice takes priority.
-    if (pendingEscape) {
-        completeSpecialForceEscape(row,col);
-        return;
-    }
+ if(pendingEvacuation){
+  if(pendingEvacuation.stage==="destination"){chooseEvacuationDestination(row,col);return}
+  if(pendingEvacuation.stage==="drop"){completeEvacuationDrop(row,col);return}
+ }
 
-    if (pendingDrop) {
-        completeAPCDrop(row,col);
-        return;
-    }
+ const clicked=getPiece(row,col);
 
-    const clicked = getPiece(row,col);
+ // After checkmate's optional final move, the opponent must capture the Leader.
+ if(checkmateState?.stage==="capture"){
+  const leader=getLeader(checkmateState.team);
+  if(!clicked||clicked.team!==currentTurn||!leader||!pieceCanAttack(clicked,leader.row,leader.col))return;
+  pieces=pieces.filter(p=>p!==leader);
+  gameOver=true;
+  renderBoard();
+  document.getElementById("status").textContent=currentTurn.toUpperCase()+" WINS! The Leader was captured.";
+  document.getElementById("mode").textContent="🏆 GAME OVER";
+  return;
+ }
 
-    // APC passenger selection.
-    if (
-        selected &&
-        selected.type === "apc" &&
-        clicked &&
-        clicked.type === "soldier" &&
-        clicked.team === currentTurn &&
-        apcPickupTargets(selected).includes(clicked)
-    ) {
-        apcTogglePassenger(clicked);
-        return;
-    }
+ // Optional final move: any friendly piece may move once.
+ const finalMove=checkmateState?.stage==="final";
+ if(!finalMove&&clicked&&clicked.team===currentTurn&&selected?.type==="apc"&&clicked.type==="soldier"&&clicked.team===currentTurn&&apcPickupTargets(selected).includes(clicked)){
+  apcTogglePassenger(clicked);return;
+ }
 
-    if (selected && isValidMove(selected,row,col)) {
+ if(selected&&isValidMove(selected,row,col)){
+  const attacker=selected,target=getPiece(row,col);
 
-        const attacker = selected;
-        const target = getPiece(row,col);
+  if(attacker.type==="artillery"&&specialMode){
+   if(target){
+    if(finishCapture(attacker,target))return;
+    pieces=pieces.filter(p=>p!==target);
+   }
+   attacker.specialAttacks--;
+   if(finalMove){checkmateState.stage="capture";currentTurn=otherTeam(currentTurn);selected=null;specialMode=false;renderBoard();return}
+   endTurn();return;
+  }
 
-        if (attacker.type === "artillery" && specialMode) {
+  if(attacker.type==="apc"){
+   if(finalMove&&selectedPassengers.length)return;
+   moveAPC(attacker,row,col);
+   if(finalMove&&pendingDrop){pendingDrop=null;attacker.passengers=[];checkmateState.stage="capture";currentTurn=otherTeam(currentTurn);selected=null;renderBoard()}
+   return;
+  }
 
-            if (target) {
-                pieces = pieces.filter(p=>p!==target);
-            }
+  if(target&&target.type==="specialForce"&&target.escapeAvailable&&attacker.type!=="artillery"){
+   if(finalMove)return;
+   beginSpecialForceEscape(attacker,target);return;
+  }
 
-            attacker.specialAttacks--;
+  if(target){
+   if(finishCapture(attacker,target))return;
+   pieces=pieces.filter(p=>p!==target);
+  }
 
-            specialMode = false;
-            selected = null;
+  attacker.row=row;attacker.col=col;
+  if(attacker.type==="leader")attacker.moveAvailable=false;
 
-            currentTurn =
-                currentTurn === "white" ? "black" : "white";
+  if(finalMove){
+   checkmateState.stage="capture";
+   currentTurn=otherTeam(currentTurn);
+   selected=null;specialMode=false;selectedPassengers=[];
+   // If the final move removed the threat, checkmate is no longer active.
+   if(!isLeaderInCheck(checkmateState.team)){
+    checkmateState=null;
+    evaluateTurn();
+   }
+   renderBoard();return;
+  }
 
-            renderBoard();
-            return;
-        }
+  endTurn();return;
+ }
 
-        if (attacker.type === "apc") {
-            moveAPC(attacker,row,col);
-            return;
-        }
+ if(clicked&&clicked.team===currentTurn){
+  if(specialMode&&clicked!==selected)specialMode=false;
+  selected=clicked;selectedPassengers=[];
 
-        // Special Force escape check.
-        // Artillery special attacks are handled above and bypass escape.
-        if (
-            target &&
-            target.type === "specialForce" &&
-            target.escapeAvailable &&
-            attacker.type !== "artillery"
-        ) {
-            beginSpecialForceEscape(attacker,target);
-            return;
-        }
-
-        if (target) {
-            pieces = pieces.filter(p=>p!==target);
-        }
-
-        attacker.row = row;
-        attacker.col = col;
-
-        selected = null;
-        specialMode = false;
-
-        currentTurn =
-            currentTurn === "white" ? "black" : "white";
-
-        renderBoard();
-        return;
-    }
-
-    if (clicked && clicked.team === currentTurn) {
-
-        if (specialMode && clicked !== selected) {
-            specialMode = false;
-        }
-
-        selected = clicked;
-        selectedPassengers = [];
-
-    } else {
-
-        selected = null;
-        specialMode = false;
-        selectedPassengers = [];
-    }
-
-    renderBoard();
+  if(clicked.type==="leader"&&clicked.evacuationsRemaining>0&&leaderAPCs(clicked).length){
+   // Leader remains selected; eligible APCs are highlighted.
+  }
+ }else{
+  selected=null;specialMode=false;selectedPassengers=[];
+ }
+ renderBoard();
 }
 
-
-// =====================================
-// START
-// =====================================
-
 resetGame();
-
 </script>
-
 </body>
 </html>
