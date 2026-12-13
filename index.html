@@ -83,6 +83,11 @@ body {
     pointer-events: none;
 }
 
+.valid-escape {
+    outline: 4px solid #00e676;
+    outline-offset: -4px;
+}
+
 .passenger-selected {
     outline: 4px solid #ffdf22;
     outline-offset: -4px;
@@ -146,6 +151,11 @@ button {
     cursor: pointer;
     margin: 5px;
 }
+
+#declineEscape {
+    background: #a32626;
+    display: none;
+}
 </style>
 </head>
 
@@ -159,6 +169,7 @@ button {
 
 <button onclick="resetGame()">Reset Game</button>
 <button onclick="exitSpecialMode()">Exit Special Attack</button>
+<button id="declineEscape" onclick="declineSpecialEscape()">Decline Escape</button>
 
 <script>
 
@@ -235,6 +246,9 @@ let specialMode = false;
 let selectedPassengers = [];
 let pendingDrop = null;
 
+// Special Force escape state
+let pendingEscape = null;
+
 const board = document.getElementById("board");
 
 
@@ -246,7 +260,8 @@ function resetGame() {
     pieces = initialPieces.map(p => ({
         ...p,
         specialAttacks: p.type === "artillery" ? 3 : undefined,
-        passengers: p.type === "apc" ? [] : undefined
+        passengers: p.type === "apc" ? [] : undefined,
+        escapeAvailable: p.type === "specialForce"
     }));
 
     selected = null;
@@ -255,6 +270,7 @@ function resetGame() {
 
     selectedPassengers = [];
     pendingDrop = null;
+    pendingEscape = null;
 
     renderBoard();
 }
@@ -318,6 +334,7 @@ function endTurn() {
     specialMode = false;
     selectedPassengers = [];
     pendingDrop = null;
+    pendingEscape = null;
 
     currentTurn =
         currentTurn === "white" ? "black" : "white";
@@ -437,6 +454,127 @@ function artillerySpecial(piece,row,col) {
 
 
 // =====================================
+// SPECIAL FORCE
+// =====================================
+
+function specialForceMove(piece,row,col) {
+
+    const dr = Math.abs(row-piece.row);
+    const dc = Math.abs(col-piece.col);
+
+    if (dr === 0 && dc === 0) return false;
+
+    if (dr > 4 || dc > 4) return false;
+
+    // Horizontal, vertical, or diagonal only.
+    if (dr !== dc && dr !== 0 && dc !== 0)
+        return false;
+
+    const target = getPiece(row,col);
+
+    if (target && target.team === piece.team)
+        return false;
+
+    return pathClear(piece,row,col);
+}
+
+
+// =====================================
+// SPECIAL FORCE ESCAPE
+// =====================================
+
+function specialForceEscapeTargets(piece) {
+
+    const targets = [];
+
+    for (const direction of [-1,1]) {
+
+        const row = piece.row + direction;
+        const col = piece.col;
+
+        if (!isInside(row,col)) continue;
+        if (getPiece(row,col)) continue;
+
+        targets.push({row,col});
+    }
+
+    return targets;
+}
+
+function beginSpecialForceEscape(attacker,target) {
+
+    const escapeTargets = specialForceEscapeTargets(target);
+
+    // If neither escape square is available, the attack succeeds.
+    if (escapeTargets.length === 0) {
+        pieces = pieces.filter(p => p !== target);
+
+        attacker.row = target.row;
+        attacker.col = target.col;
+
+        endTurn();
+        return;
+    }
+
+    pendingEscape = {
+        attacker,
+        target,
+        escapeTargets
+    };
+
+    selected = null;
+    specialMode = false;
+    selectedPassengers = [];
+
+    renderBoard();
+}
+
+function completeSpecialForceEscape(row,col) {
+
+    if (!pendingEscape) return;
+
+    const {attacker,target,escapeTargets} = pendingEscape;
+
+    const valid = escapeTargets.some(
+        square => square.row === row && square.col === col
+    );
+
+    if (!valid) return;
+
+    // Save the Special Force's original position.
+    const oldRow = target.row;
+    const oldCol = target.col;
+
+    // Move the Special Force to its escape square.
+    target.row = row;
+    target.col = col;
+    target.escapeAvailable = false;
+
+    // Attacker captures the former position.
+    attacker.row = oldRow;
+    attacker.col = oldCol;
+
+    endTurn();
+}
+
+function declineSpecialEscape() {
+
+    if (!pendingEscape) return;
+
+    const {attacker,target} = pendingEscape;
+
+    // The Special Force is killed.
+    pieces = pieces.filter(p => p !== target);
+
+    // The attacker completes its capture.
+    attacker.row = target.row;
+    attacker.col = target.col;
+
+    endTurn();
+}
+
+
+// =====================================
 // APC GEOMETRY
 // =====================================
 
@@ -521,10 +659,8 @@ function apcDropIsEmpty(piece,row,col) {
 
     if (!occupant) return true;
 
-    // These soldiers will be removed during pickup.
     if (selectedPassengers.includes(occupant)) return true;
 
-    // The APC's original square becomes empty.
     if (occupant === piece) return true;
 
     return false;
@@ -544,11 +680,9 @@ function apcDestinationValid(piece,row,col) {
 
     const passengerCount = selectedPassengers.length;
 
-    // Empty APC: normal movement or attack.
     if (passengerCount === 0)
         return true;
 
-    // Carrying passengers: destination must be empty.
     if (target)
         return false;
 
@@ -577,7 +711,6 @@ function moveAPC(piece,row,col) {
     const target = getPiece(row,col);
     const passengerCount = selectedPassengers.length;
 
-    // APC attack: only possible when empty.
     if (target && passengerCount === 0) {
 
         pieces = pieces.filter(p => p !== target);
@@ -589,30 +722,24 @@ function moveAPC(piece,row,col) {
         return true;
     }
 
-    // Save passengers before changing the board.
     const passengers = [...selectedPassengers];
 
-    // Remove passengers from the board.
     for (const soldier of passengers) {
         pieces = pieces.filter(p => p !== soldier);
     }
 
-    // Move APC.
     piece.row = row;
     piece.col = col;
 
-    // Store passengers inside APC.
     piece.passengers.push(...passengers);
 
     selectedPassengers = [];
 
-    // No passengers: ordinary move ends turn.
     if (passengerCount === 0) {
         endTurn();
         return true;
     }
 
-    // Two passengers: automatically drop left and right.
     if (passengerCount === 2) {
 
         const leftSoldier = piece.passengers.shift();
@@ -630,7 +757,6 @@ function moveAPC(piece,row,col) {
         return true;
     }
 
-    // One passenger: wait for player to choose a side.
     pendingDrop = {
         apc: piece,
         row,
@@ -698,6 +824,10 @@ function isValidMove(piece,row,col) {
         return apcDestinationValid(piece,row,col);
     }
 
+    if (piece.type === "specialForce") {
+        return specialForceMove(piece,row,col);
+    }
+
     return false;
 }
 
@@ -739,6 +869,9 @@ function renderBoard() {
 
     board.innerHTML = "";
 
+    document.getElementById("declineEscape").style.display =
+        pendingEscape ? "inline-block" : "none";
+
     for (let row=0; row<8; row++) {
 
         for (let col=0; col<8; col++) {
@@ -769,15 +902,14 @@ function renderBoard() {
                 square.classList.add("valid-pickup");
             }
 
-            if (
-                selectedPassengers.includes(piece)
-            ) {
+            if (selectedPassengers.includes(piece)) {
                 square.classList.add("passenger-selected");
             }
 
             if (
                 selected &&
                 !pendingDrop &&
+                !pendingEscape &&
                 isValidMove(selected,row,col)
             ) {
                 if (getPiece(row,col))
@@ -797,6 +929,17 @@ function renderBoard() {
                     )
                 ) {
                     square.classList.add("valid-move");
+                }
+            }
+
+            if (pendingEscape) {
+                if (
+                    pendingEscape.escapeTargets.some(
+                        target => target.row === row &&
+                                  target.col === col
+                    )
+                ) {
+                    square.classList.add("valid-escape");
                 }
             }
 
@@ -856,7 +999,10 @@ function renderBoard() {
         currentTurn.charAt(0).toUpperCase()+
         currentTurn.slice(1)+"'s turn";
 
-    if (pendingDrop) {
+    if (pendingEscape) {
+        document.getElementById("mode").textContent =
+            "🪖 SPECIAL FORCE UNDER ATTACK! Choose an escape square or decline.";
+    } else if (pendingDrop) {
         document.getElementById("mode").textContent =
             "🚚 Choose left or right to drop off the soldier.";
     } else if (selected && selected.type === "apc") {
@@ -878,7 +1024,12 @@ function renderBoard() {
 
 function handleClick(row,col) {
 
-    // Drop-off must be completed before the turn ends.
+    // Special Force escape choice takes priority.
+    if (pendingEscape) {
+        completeSpecialForceEscape(row,col);
+        return;
+    }
+
     if (pendingDrop) {
         completeAPCDrop(row,col);
         return;
@@ -924,6 +1075,18 @@ function handleClick(row,col) {
 
         if (attacker.type === "apc") {
             moveAPC(attacker,row,col);
+            return;
+        }
+
+        // Special Force escape check.
+        // Artillery special attacks are handled above and bypass escape.
+        if (
+            target &&
+            target.type === "specialForce" &&
+            target.escapeAvailable &&
+            attacker.type !== "artillery"
+        ) {
+            beginSpecialForceEscape(attacker,target);
             return;
         }
 
