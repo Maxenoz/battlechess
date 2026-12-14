@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<body>
+    <h2>BattleChess Cookie Test</h2>
+
+    <input id="username" placeholder="Username">
+    <input id="password" placeholder="Password">
+
+    <button onclick="register()">Register</button>
+    <button onclick="login()">Login</button>
+    <button onclick="check()">Check Cookie</button>
+    <button onclick="logout()">Logout</button>
+
+    <pre id="result"></pre>
+
+    <script>
+    const API = "https://bch.maxenoz.workers.dev";
+
+    async function call(path, method = "GET") {
+        const options = {
+            method,
+            credentials: "include",
+            headers: {
+                "Content-Type": "application/json"
+            }
+        };
+
+        if (method === "POST") {
+            options.body = JSON.stringify({
+                username: document.getElementById("username").value,
+                password: document.getElementById("password").value
+            });
+        }
+
+        const response = await fetch(API + path, options);
+        const data = await response.json();
+
+        document.getElementById("result").textContent =
+            JSON.stringify(data, null, 2);
+
+        return data;
+    }
+
+    function register() {
+        return call("/register", "POST");
+    }
+
+    function login() {
+        return call("/login", "POST");
+    }
+
+    function check() {
+        return call("/me");
+    }
+
+    function logout() {
+        return call("/logout", "POST");
+    }
+    </script>
+</body>
+</html>
